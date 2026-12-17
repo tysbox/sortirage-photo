@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="24" fill="#24201d"/>
+  <!-- Film strip base -->
+  <rect x="12" y="16" width="104" height="96" rx="8" fill="#1a1816" stroke="#e0b35e" stroke-width="3"/>
+  <!-- Sprocket holes (top) -->
+  <rect x="18" y="22" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="34" y="22" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="50" y="22" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="66" y="22" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="82" y="22" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="98" y="22" width="8" height="8" rx="2" fill="#24201d"/>
+  <!-- Sprocket holes (bottom) -->
+  <rect x="18" y="98" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="34" y="98" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="50" y="98" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="66" y="98" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="82" y="98" width="8" height="8" rx="2" fill="#24201d"/>
+  <rect x="98" y="98" width="8" height="8" rx="2" fill="#24201d"/>
+  <!-- Film frames (3 frames) -->
+  <rect x="20" y="36" width="28" height="56" rx="3" fill="#2c2723" stroke="#e0b35e" stroke-width="1.5"/>
+  <rect x="52" y="36" width="28" height="56" rx="3" fill="#2c2723" stroke="#e0b35e" stroke-width="1.5"/>
+  <rect x="84" y="36" width="28" height="56" rx="3" fill="#2c2723" stroke="#e0b35e" stroke-width="1.5"/>
+  <!-- Frame content: mountain/landscape silhouette in first frame -->
+  <path d="M24 80 L32 52 L40 68 L46 48 L52 72" fill="none" stroke="#67c9f2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+  <!-- Frame content: portrait silhouette in second frame -->
+  <circle cx="66" cy="52" r="6" fill="#e0b35e" opacity="0.9"/>
+  <ellipse cx="66" cy="78" rx="10" ry="8" fill="#e0b35e" opacity="0.7"/>
+  <!-- Frame content: aperture/iris in third frame -->
+  <circle cx="98" cy="64" r="10" fill="none" stroke="#67c9f2" stroke-width="2" opacity="0.9"/>
+  <circle cx="98" cy="64" r="5" fill="#67c9f2" opacity="0.5"/>
+  <circle cx="98" cy="64" r="2" fill="#24201d"/>
+</svg>

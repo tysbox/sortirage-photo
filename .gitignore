@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+
+# macOS
+.DS_Store
+
+# Preview build
+.preview/
+
+# Runtime data
+.sortriage_data/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# App bundle (built artifact)
+SORTRIAGE.app/
+
+# Distribution
+dist/
+build/
+*.egg-info/

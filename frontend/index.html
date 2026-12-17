@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#2a2522" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <title>SORTRIAGE // Darkroom Telemetry &amp; Curation Vault</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+  <!-- 1. TOP TELEMETRY BAR -->
+  <header class="telemetry-bar">
+    <div class="brand-cluster">
+      <button class="pane-toggle-btn active" id="toggleLeftPaneBtn" title="左ペイン表示切替 ([)">◧ 左ペイン</button>
+      <div class="app-logo">
+        <span class="dot"></span>
+        <span>SORTRIAGE</span>
+      </div>
+      <span class="ssd-badge" id="vaultStatusBadge">VAULTS: 0 ONLINE</span>
+    </div>
+
+    <div class="telemetry-metrics">
+      <span class="metric-item">SHOWING: <strong id="metricShowing">0</strong> / <strong id="metricTotal">0</strong></span>
+      <span class="metric-item cyan">UNLABELED: <strong id="metricUnlabeled">0</strong></span>
+      <div class="progress-wrap" title="ラベリング進捗率">
+        <span>TAGGED</span>
+        <div class="progress-track"><div class="progress-fill" id="metricProgress"></div></div>
+        <strong id="metricPct">0%</strong>
+      </div>
+    </div>
+
+    <div class="view-switcher">
+      <button class="view-tab active" data-view="grid" id="tabGrid">01. CONTACT SHEET</button>
+      <button class="view-tab" data-view="board" id="tabBoard">02. SORTRIAGE BOARD</button>
+    </div>
+
+    <div class="header-right">
+      <button class="mode-pill" id="modeToggleBtn" title="PC編集モードとAndroid閲覧専用モードを切替">
+        <span id="modeIcon">●</span>
+        <span id="modeLabel">STUDIO EDIT</span>
+      </button>
+      <button class="pane-toggle-btn active" id="toggleRightPaneBtn" title="右ペイン表示切替 (])">右ペイン ◨</button>
+      <button class="icon-btn" id="helpBtn" title="キーボードショートカット (?)">?</button>
+    </div>
+  </header>
+
+  <!-- 2. 3-PANE WORKSPACE -->
+  <div class="workspace" id="workspace">
+
+    <!-- LEFT PANE: VAULT ROOTS, FORMAT FILTER & SORTRIAGE TREE -->
+    <aside class="pane-left" id="paneLeft">
+
+      <!-- VAULT ROOTS (MULTI-FOLDER / MULTI-SSD REGISTRATION & ON/OFF) -->
+      <div>
+        <div class="pane-section-title">
+          <span>Vault Roots (フォルダ・SSD)</span>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <button class="mini-tree-btn" id="cacheSettingsBtn" title="WebPキャッシュの保存先を確認・変更">💾 キャッシュ</button>
+            <button class="mini-tree-btn edit-only" id="scanAllRootsBtn" title="有効な全ルートを差分スキャン">↻ 全スキャン</button>
+          </div>
+        </div>
+        <div class="roots-box">
+          <div class="roots-list" id="rootsList"></div>
+          <div class="scan-status-bar" id="scanStatusBar"></div>
+          <div class="root-add-form edit-only">
+            <div class="root-input-row">
+              <input type="text" id="newRootPathInput" class="root-path-input" placeholder="/Volumes/SSD/Photos..." />
+              <button class="mini-tree-btn" id="pickFolderBtn" title="OSのフォルダ選択ダイアログを開く">選択...</button>
+              <button class="mini-tree-btn" id="addRootBtn" style="color:var(--accent-gold); border-color:var(--accent-gold);">＋登録</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- QUERY SEARCH -->
+      <div>
+        <div class="pane-section-title">
+          <span>Query &amp; EXIF Search</span>
+          <span style="font-size:9.5px;">[/]</span>
+        </div>
+        <div class="search-box-wrap">
+          <input type="text" id="searchInput" class="search-input" placeholder="ファイル名・レンズ・メモ・タグ検索..." />
+          <button class="search-clear" id="clearSearchBtn" title="クリア">×</button>
+        </div>
+      </div>
+
+      <!-- STATUS & RATING -->
+      <div>
+        <div class="pane-section-title"><span>Curation Status &amp; Rating</span></div>
+        <div class="chip-row" id="statusChips">
+          <button class="filter-chip active" data-status="all">すべて</button>
+          <button class="filter-chip" data-status="unlabeled">未ラベリング</button>
+          <button class="filter-chip" data-status="wip">構想中 (WIP)</button>
+          <button class="filter-chip" data-status="done">作品化済</button>
+          <button class="filter-chip" data-status="star4">★4以上</button>
+        </div>
+      </div>
+
+      <!-- FORMAT / EXTENSION FILTER (RAW + TIFF + PNG + JPG + WEBP) -->
+      <div>
+        <div class="pane-section-title">
+          <span>File Format / Extension</span>
+          <button class="mini-tree-btn" id="clearExtBtn" title="拡張子フィルタを解除">解除</button>
+        </div>
+        <div class="chip-row" id="extChips"></div>
+      </div>
+
+      <!-- CAMERA TELEMETRY -->
+      <div>
+        <div class="pane-section-title"><span>Camera Telemetry</span></div>
+        <div class="exif-meter-list" id="cameraMeters"></div>
+      </div>
+
+      <!-- EDITABLE SORTRIAGE TREE -->
+      <div>
+        <div class="pane-section-title">
+          <span>Sortriage Tree</span>
+          <div class="tree-controls">
+            <button class="tree-edit-toggle edit-only" id="treeEditToggleBtn" title="カテゴリーやタグ項目を自分で追加・編集">✎ 編集</button>
+            <div class="logic-toggle" id="tagLogicToggle">
+              <button data-logic="AND" class="active">AND</button>
+              <button data-logic="OR">OR</button>
+            </div>
+          </div>
+        </div>
+        <div id="tagTreeContainer"></div>
+        <div class="add-category-bar edit-only" id="addCategoryBar">
+          <input type="text" id="newCategoryInput" placeholder="新規カテゴリー名 (例: モチーフ)" />
+          <button id="addCategoryBtn">＋分類</button>
+        </div>
+      </div>
+
+      <button class="reset-filters-btn" id="resetFiltersBtn">フィルターをすべて解除</button>
+    </aside>
+
+    <!-- CENTER STAGE -->
+    <main class="pane-center">
+      <div class="stage-toolbar">
+        <div class="active-filter-pills" id="activeFilterPills">
+          <span style="color:var(--text-dim);">SORTRIAGE VAULT // READY</span>
+        </div>
+        <div class="stage-controls">
+          <select id="sortSelect" class="mini-select" title="並び順">
+            <option value="date_desc">撮影日: 新しい順</option>
+            <option value="date_asc">撮影日: 古い順</option>
+            <option value="rating_desc">レーティング順</option>
+            <option value="focal_desc">焦点距離: 望遠→広角</option>
+            <option value="name_asc">ファイル名順</option>
+          </select>
+          <select id="gridSizeSelect" class="mini-select" title="サムネイルサイズ">
+            <option value="s">Grid: S</option>
+            <option value="m" selected>Grid: M</option>
+            <option value="l">Grid: L</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- VIEW 1: CONTACT SHEET -->
+      <div class="grid-viewport" id="gridViewport">
+        <div class="photo-grid" id="photoGrid"></div>
+        <div class="load-more-bar" id="loadMoreBar" style="display:none;">
+          <button class="board-btn" id="loadMoreBtn">さらに読み込む...</button>
+        </div>
+      </div>
+
+      <!-- VIEW 2: SORTRIAGE BOARD (2-SPLIT: REAL FOLDER TRANSFER + STACKING GROUPS) -->
+      <div class="board-viewport" id="boardViewport">
+
+        <!-- LEFT SPLIT: FOLDER VAULT TRANSFER -->
+        <section class="board-split-pane left-folder-pane">
+          <div class="split-pane-header">
+            <h3>📂 FOLDER VAULT TRANSFER</h3>
+            <button class="board-btn cyan edit-only" id="newFolderBtn">＋ 新規サブフォルダ</button>
+          </div>
+          <div class="folder-workspace">
+            <div class="folder-buckets" id="folderBuckets"></div>
+
+            <div class="folder-transfer-bar edit-only">
+              <span style="font-size:11px; color:var(--text-sub);">移動先フォルダへ実ファイル移動:</span>
+              <div style="display:flex; gap:5px; align-items:center;">
+                <select id="targetFolderSelect" class="mini-select" style="max-width:210px;"></select>
+                <button class="board-btn cyan" id="moveSelectedFilesBtn">移動実行 →</button>
+              </div>
+            </div>
+
+            <div class="folder-file-list" id="folderFileList"></div>
+
+            <div class="transfer-log-box" id="transferLogBox">
+              [READY] フォルダを選択し、写真をドラッグ＆ドロップまたはチェック移動できます。
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT SPLIT: STACKING GROUPS & MULTIPLE THINKING NOTES -->
+        <section class="board-split-pane right-stack-pane">
+          <div class="split-pane-header gold">
+            <h3>🗂 STACKING GROUPS &amp; THINKING NOTES</h3>
+            <button class="board-btn edit-only" id="createStackGroupBtn">＋ 新規スタック作成</button>
+          </div>
+          <div class="stack-workspace" id="stackWorkspace"></div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- RIGHT PANE: STICKY PREVIEW + RESIZE SLIDER + INSPECTOR -->
+    <aside class="pane-right" id="paneRight">
+
+      <div class="inspector-sticky-top" id="inspectorStickyTop">
+        <div class="sticky-thumb-wrap" id="inspectorPreviewWrap" title="クリックまたは Space キーで拡大プレビュー">
+          <img id="inspectorImg" src="" alt="Selected preview" />
+          <span class="zoom-hint">[Space] 拡大</span>
+        </div>
+        <div class="sticky-summary-col">
+          <div>
+            <div class="sticky-title" id="inspTitle">-</div>
+            <div class="sticky-exif-mini" id="inspStickyExif">-</div>
+          </div>
+          <canvas id="inspectorHistoCanvas" width="220" height="34"></canvas>
+        </div>
+      </div>
+
+      <div class="inspector-resizer" id="inspectorResizer" title="上下にドラッグして選択イメージの表示高さを調整"></div>
+
+      <div class="inspector-scroll-body">
+        <div class="path-box" id="inspPath" title="クリックでファイルパスをコピー">-</div>
+
+        <div class="exif-grid" id="inspExifGrid"></div>
+
+        <div class="prop-row">
+          <div class="star-btns edit-only" id="inspStars">
+            <button class="star-btn" data-star="1">★</button>
+            <button class="star-btn" data-star="2">★</button>
+            <button class="star-btn" data-star="3">★</button>
+            <button class="star-btn" data-star="4">★</button>
+            <button class="star-btn" data-star="5">★</button>
+          </div>
+          <div id="viewerStarsDisplay" style="display:none; color:var(--accent-gold); font-size:14px;"></div>
+
+          <select id="inspStatusSelect" class="status-select edit-only">
+            <option value="unstarted">未着手 (Stock)</option>
+            <option value="wip">構想中 (WIP)</option>
+            <option value="done">作品化済 (Final)</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="pane-section-title">
+            <span>Category Tag Assignment</span>
+            <button class="mini-tree-btn edit-only" id="copyTagsBtn" title="選択中写真のタグをコピー [C]">📋 タグをコピー [C]</button>
+          </div>
+          <div class="cat-dropdown-list" id="catDropdownList"></div>
+          <div class="assigned-tags" id="inspAssignedTags"></div>
+        </div>
+
+        <div>
+          <div class="pane-section-title"><span>Photo Art Direction Memo</span></div>
+          <textarea id="inspMemo" class="memo-textarea" placeholder="作品化の構想、光線設計、レイヤー分離・Resolveレシピメモ..."></textarea>
+        </div>
+
+        <div class="edit-only">
+          <div class="pane-section-title"><span>Studio Pipeline Launch</span></div>
+          <div class="pipeline-grid">
+            <button class="pipe-btn primary" id="pinToBoardBtn">📌 Sortriage Stack へ追加 [B]</button>
+            <button class="pipe-btn" data-tool="finder">📂 Finder / フォルダ表示</button>
+            <button class="pipe-btn" data-tool="affinity">🎨 Affinity で開く</button>
+            <button class="pipe-btn" data-tool="layer_studio">🏔 Layer Studio パス取得</button>
+            <button class="pipe-btn" data-tool="greycard">🎞 Greycard パス取得</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- LIGHTBOX FULLSCREEN PREVIEW (+ ON-DEMAND 100% FULLRES) -->
+  <div class="lightbox" id="lightbox">
+    <div class="lb-top">
+      <span id="lbCounter">0 / 0</span>
+      <span id="lbTitle" style="color:var(--accent-gold); font-weight:700;"></span>
+      <div style="display:flex; gap:6px;">
+        <button class="icon-btn" id="lbFullResBtn" title="元RAW/マスターから等倍原寸をオンデマンド読込">🔍 100% 原寸確認</button>
+        <button class="icon-btn" id="lbCloseBtn">閉じる [ESC]</button>
+      </div>
+    </div>
+    <div class="lb-stage">
+      <button class="lb-nav prev" id="lbPrevBtn">◀</button>
+      <img id="lbImg" src="" alt="Fullscreen preview" />
+      <button class="lb-nav next" id="lbNextBtn">▶</button>
+    </div>
+    <div class="lb-bottom">
+      <div id="lbExif" style="font-family:var(--font-mono); font-size:11.5px; color:var(--accent-cyan);"></div>
+      <div id="lbMemo" style="font-size:12px; color:var(--text-sub);"></div>
+    </div>
+  </div>
+
+  <!-- SHORTCUTS MODAL -->
+  <div class="modal-backdrop" id="helpModal">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-family:var(--font-mono); color:var(--accent-gold);">SORTRIAGE KEYBOARD SHORTCUTS</strong>
+        <button class="icon-btn" id="closeHelpBtn">×</button>
+      </div>
+      <div class="shortcut-list">
+        <div class="sc-row"><span>写真移動</span><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span></div>
+        <div class="sc-row"><span>拡大ライトボックス</span><span><kbd>Space</kbd></span></div>
+        <div class="sc-row"><span>レーティング設定</span><span><kbd>1</kbd>〜<kbd>5</kbd> / <kbd>0</kbd></span></div>
+        <div class="sc-row"><span>制作ステータス切替</span><span><kbd>S</kbd></span></div>
+        <div class="sc-row"><span>Sortriage Stackへ追加</span><span><kbd>B</kbd></span></div>
+        <div class="sc-row"><span>Grid / Board 切替</span><span><kbd>Tab</kbd></span></div>
+        <div class="sc-row"><span>左ペイン ON / OFF</span><span><kbd>[</kbd></span></div>
+        <div class="sc-row"><span>右ペイン ON / OFF</span><span><kbd>]</kbd></span></div>
+        <div class="sc-row"><span>検索バーへ移動</span><span><kbd>/</kbd></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING TAG BATCH BAR -->
+  <div class="tag-batch-bar" id="tagBatchBar" style="display:none;">
+    <div class="tbb-copied" id="tbbCopied"></div>
+    <div class="tbb-actions">
+      <span class="tbb-count" id="tbbCount">選択中: 0枚</span>
+      <button class="tbb-btn" id="tbbClearSel">選択解除</button>
+      <button class="tbb-btn primary" id="tbbPasteMerge">📋 選択へ追記ペースト [V]</button>
+      <button class="tbb-btn" id="tbbPasteReplace">上書きペースト [Shift+V]</button>
+      <button class="tbb-btn undo" id="tbbUndo" style="display:none;">↩ 元に戻す</button>
+    </div>
+  </div>
+
+  <!-- CACHE SETTINGS MODAL -->
+  <div class="modal-backdrop" id="cacheModal">
+    <div class="modal-card cache-modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong style="font-family:var(--font-mono); color:var(--accent-gold);">💾 WEBP CACHE STORAGE</strong>
+        <button class="icon-btn" id="closeCacheModalBtn">×</button>
+      </div>
+      <div class="cache-info-grid">
+        <div class="cache-info-row"><span class="k">現在のパス</span><span class="v mono" id="cacheInfoPath">-</span></div>
+        <div class="cache-info-row"><span class="k">設定元</span><span class="v"><span class="cache-badge" id="cacheInfoSource">-</span></span></div>
+        <div class="cache-info-row"><span class="k">状態</span><span class="v"><span class="cache-badge" id="cacheInfoOnline">-</span></span></div>
+        <div class="cache-info-row"><span class="k">.webp 枚数</span><span class="v mono" id="cacheInfoCount">-</span></div>
+        <div class="cache-info-row"><span class="k">使用容量</span><span class="v mono" id="cacheInfoSize">-</span></div>
+        <div class="cache-info-row"><span class="k">ドライブ空き</span><span class="v mono" id="cacheInfoFree">-</span></div>
+      </div>
+      <div class="cache-modal-actions">
+        <button class="board-btn cyan" id="cacheOpenBtn">📂 フォルダを開く</button>
+        <button class="board-btn" id="cacheRefreshBtn">↻ 再集計</button>
+      </div>
+      <div class="edit-only">
+        <div class="cache-change-section">
+          <div class="cache-section-label">保存先の変更</div>
+          <div class="root-input-row">
+            <input type="text" id="cacheTargetInput" class="root-path-input" placeholder="/Volumes/SSD/.sortriage_cache ..." />
+            <button class="mini-tree-btn" id="cachePickBtn">選択...</button>
+          </div>
+          <div class="cache-mode-radios">
+            <label><input type="radio" name="cacheMode" value="move" checked /> 既存を移動して切替</label>
+            <label><input type="radio" name="cacheMode" value="copy" /> コピーして切替</label>
+            <label><input type="radio" name="cacheMode" value="switch_only" /> 移動せず参照先のみ切替</label>
+          </div>
+          <div class="cache-modal-actions">
+            <button class="board-btn primary-gold" id="cacheApplyBtn">適用</button>
+            <button class="board-btn" id="cacheResetBtn">デフォルトへ戻す</button>
+          </div>
+        </div>
+      </div>
+      <div class="cache-migration-box" id="cacheMigrationBox" style="display:none;">
+        <div class="cache-section-label">移行中...</div>
+        <div class="cache-progress-track"><div class="cache-progress-fill" id="cacheProgressFill"></div></div>
+        <div class="cache-migration-msg" id="cacheMigrationMsg">-</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
