@@ -78,6 +78,25 @@ async def readonly_guard_middleware(request: Request, call_next):
         )
     return await call_next(request)
 
+# サーバーシャットダウン管理
+shutdown_server_process = None
+
+def stop_server():
+    global shutdown_server_process
+    if shutdown_server_process is not None:
+        try:
+            shutdown_server_process.terminate()
+            shutdown_server_process = None
+        except:
+            pass
+    return {'ok': True, 'message': 'サーバーを停止しました'}
+
+# /api/shutdown エンドポイント
+@app.route('/api/shutdown', methods=['GET'])
+def api_shutdown():
+    result = stop_server()
+    return jsonify(result)
+
 
 # =========================================================
 # PWA & ENTRY HTML
@@ -626,3 +645,19 @@ def api_cache_open():
     else:
         raise HTTPException(status_code=400, detail=f"未対応のOSです: {os_name}")
     return {"ok": True, "path": str(cache_dir)}
+
+
+
+# サーバーシャットダウン用のグローバル変数
+shutdown_flag = False
+
+def stop_server_process():
+    global shutdown_flag
+    shutdown_flag = True
+    return {'ok': True, 'message': 'シャットダウン要求を受け付けました'}
+
+# /api/shutdown エンドポイント
+@app.route('/api/shutdown', methods=['GET'])
+def api_shutdown():
+    result = shutdown_server_process()
+    return jsonify(result)
