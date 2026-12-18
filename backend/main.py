@@ -91,7 +91,7 @@ def stop_server():
 @app.get('/api/shutdown')
 def api_shutdown():
     result = stop_server()
-    return jsonify(result)(result)(result)(result)
+    return jsonify(result)(result)(result)(result)(result)
 
 
 # =========================================================
@@ -656,4 +656,4 @@ def stop_server_process():
 @app.get('/api/shutdown')
 def api_shutdown():
     result = shutdown_server_process()
-    return jsonify(result)(result)(result)(result)
+    return jsonify(result)(result)(result)(result)(result)
