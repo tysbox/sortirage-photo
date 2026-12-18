@@ -17,12 +17,21 @@ def main() -> None:
     parser.add_argument("--data-dir", default="", help="DBと1200px WebPキャッシュの保存先（外付けSSD等も指定可）")
     parser.add_argument("--allow-lan-edit", action="store_true", help="LAN経由でも編集を許可する場合のみ指定")
     parser.add_argument("--no-browser", action="store_true", help="起動時にブラウザを自動で開かない")
+    parser.add_argument("--no-auto-shutdown", action="store_true", help="ブラウザ切断時のサーバー自動終了を無効化")
     args = parser.parse_args()
 
     if args.data_dir:
         os.environ["SORTRIAGE_DATA_DIR"] = args.data_dir
     if args.allow_lan_edit:
         os.environ["SORTRIAGE_ALLOW_LAN_EDIT"] = "1"
+
+    # LAN公開時は自動終了を無効にする。ローカル専用起動では既定で有効。
+    local_hosts = {"127.0.0.1", "localhost", "::1"}
+    auto_shutdown = (
+        args.host in local_hosts
+        and not args.no_auto_shutdown
+    )
+    os.environ["SORTRIAGE_AUTO_SHUTDOWN"] = "1" if auto_shutdown else "0"
 
     import uvicorn
 

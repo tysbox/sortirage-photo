@@ -42,6 +42,7 @@ from .scanner import (
     safe_move_file,
 )
 from .tag_batch import batch_update_tags
+from .lifecycle import init_lifecycle_manager, router as lifecycle_router
 
 DB_PATH, CACHE_DIR = ensure_data_dirs()
 db = VaultDB(DB_PATH)
@@ -49,6 +50,14 @@ scanner = ScanManager(db, CACHE_DIR)
 cache_mgr = CacheManager(db, CACHE_DIR, scanner, ignored_dir_names=IGNORED_DIR_NAMES)
 
 app = FastAPI(title=f"{APP_NAME} Darkroom Vault API", version=APP_VERSION)
+auto_shutdown = os.environ.get("SORTRIAGE_AUTO_SHUTDOWN") == "1"
+lifecycle = init_lifecycle_manager(scanner, cache_mgr, auto_shutdown)
+app.include_router(lifecycle_router)
+
+
+@app.on_event("startup")
+async def lifecycle_startup():
+    await lifecycle.start()
 
 FRONTEND_DIR = BASE_DIR / "frontend"
 if FRONTEND_DIR.is_dir():
@@ -77,21 +86,6 @@ async def readonly_guard_middleware(request: Request, call_next):
             content={"detail": "閲覧専用モード (Android / Remote Read-Only) のため変更操作はロックされています。"},
         )
     return await call_next(request)
-
-# サーバーシャットダウン管理
-import os
-import signal
-
-def stop_server():
-    # Send SIGTERM to the current process to gracefully shutdown
-    os.kill(os.getpid(), signal.SIGTERM)
-    return {'ok': True, 'message': 'サーバーを停止します'}
-
-# /api/shutdown エンドポイント
-@app.get('/api/shutdown')
-def api_shutdown():
-    result = stop_server()
-    return jsonify(result)(result)(result)(result)(result)
 
 
 # =========================================================
@@ -641,19 +635,3 @@ def api_cache_open():
     else:
         raise HTTPException(status_code=400, detail=f"未対応のOSです: {os_name}")
     return {"ok": True, "path": str(cache_dir)}
-
-
-
-# サーバーシャットダウン用のグローバル変数
-shutdown_flag = False
-
-def stop_server_process():
-    global shutdown_flag
-    shutdown_flag = True
-    return {'ok': True, 'message': 'シャットダウン要求を受け付けました'}
-
-# /api/shutdown エンドポイント
-@app.get('/api/shutdown')
-def api_shutdown():
-    result = shutdown_server_process()
-    return jsonify(result)(result)(result)(result)(result)

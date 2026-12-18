@@ -158,6 +158,9 @@ async function boot() {
 
     await Promise.all([refreshRoots(), refreshTaxonomy(), refreshFacets()]);
     await refreshPhotos(true);
+    if (!state.viewerOnly && !state.serverReadOnly) {
+      connectLifecycleWebSocket();
+    }
     if (status.scan && status.scan.scanning) {
       startScanPolling();
     }
@@ -1853,5 +1856,63 @@ window.addEventListener("keydown", (e) => {
     }
   }
 });
+
+let lifecycleSocket = null;
+let lifecycleReconnectTimer = null;
+
+function connectLifecycleWebSocket() {
+  if (lifecycleSocket && lifecycleSocket.readyState < 2) return;
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  lifecycleSocket = new WebSocket(`${protocol}//${location.host}/ws/lifecycle`);
+  lifecycleSocket.onclose = () => {
+    if (lifecycleReconnectTimer) clearTimeout(lifecycleReconnectTimer);
+    lifecycleReconnectTimer = setTimeout(() => {
+      if (!document.hidden) connectLifecycleWebSocket();
+    }, 2000);
+  };
+  lifecycleSocket.onopen = () => {
+    lifecycleSocket.send("ping");
+  };
+  lifecycleSocket.onerror = () => lifecycleSocket.close();
+}
+
+async function requestManualShutdown(force = false) {
+  const res = await fetch("/api/shutdown", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ force })
+  });
+  if (res.status === 409) {
+    let detail = "スキャンまたはキャッシュ移行中です";
+    try {
+      const body = await res.json();
+      detail = body.detail || body.message || detail;
+    } catch (_) {}
+    showToast(detail);
+    if (window.confirm(detail + " 中断して終了しますか？")) {
+      await requestManualShutdown(true);
+    }
+    return;
+  }
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      detail = body.detail || detail;
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  showToast("終了しました。このタブ（ウィンドウ）を閉じてください。");
+  try { window.close(); } catch (_) {}
+}
+
+document.getElementById("quitAppBtn").onclick = async () => {
+  if (state.viewerOnly) return;
+  try {
+    await requestManualShutdown(false);
+  } catch (e) {
+    showToast("終了エラー: " + e.message);
+  }
+};
 
 boot();
