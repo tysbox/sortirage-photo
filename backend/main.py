@@ -79,20 +79,16 @@ async def readonly_guard_middleware(request: Request, call_next):
     return await call_next(request)
 
 # サーバーシャットダウン管理
-shutdown_server_process = None
+import os
+import signal
 
 def stop_server():
-    global shutdown_server_process
-    if shutdown_server_process is not None:
-        try:
-            shutdown_server_process.terminate()
-            shutdown_server_process = None
-        except:
-            pass
-    return {'ok': True, 'message': 'サーバーを停止しました'}
+    # Send SIGTERM to the current process to gracefully shutdown
+    os.kill(os.getpid(), signal.SIGTERM)
+    return {'ok': True, 'message': 'サーバーを停止します'}
 
 # /api/shutdown エンドポイント
-@app.route('/api/shutdown', methods=['GET'])
+@app.get('/api/shutdown')
 def api_shutdown():
     result = stop_server()
     return jsonify(result)
@@ -657,7 +653,7 @@ def stop_server_process():
     return {'ok': True, 'message': 'シャットダウン要求を受け付けました'}
 
 # /api/shutdown エンドポイント
-@app.route('/api/shutdown', methods=['GET'])
+@app.get('/api/shutdown')
 def api_shutdown():
     result = shutdown_server_process()
     return jsonify(result)
