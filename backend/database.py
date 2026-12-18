@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .config import DB_PATH, ensure_data_dirs
+from .tier_manager import validate_tier
 
 DEFAULT_TAXONOMY = [
     {
@@ -208,6 +209,26 @@ class VaultDB:
                     (stk_id, "構成・コンセプトメモ", "ここに組写真の並び意図や共通仕上げ方針を記録できます。", ts, ts),
                 )
 
+            # ---- Tier A/B/C マイグレーション（未存在の列のみ安全に ALTER TABLE）----
+            root_cols = {r["name"] for r in conn.execute("PRAGMA table_info(vault_roots)").fetchall()}
+            if "tier" not in root_cols:
+                conn.execute("ALTER TABLE vault_roots ADD COLUMN tier TEXT NOT NULL DEFAULT 'B'")
+            if "is_backup" not in root_cols:
+                conn.execute("ALTER TABLE vault_roots ADD COLUMN is_backup INTEGER NOT NULL DEFAULT 0")
+
+            photo_cols = {r["name"] for r in conn.execute("PRAGMA table_info(photos)").fetchall()}
+            if "cached_edge" not in photo_cols:
+                conn.execute("ALTER TABLE photos ADD COLUMN cached_edge INTEGER NOT NULL DEFAULT 0")
+                # 初回マイグレーション時のみ: 既存の1200pxキャッシュを誤って縮小しないためのバックフィル
+                conn.execute("UPDATE photos SET cached_edge = 1200 WHERE cached_edge = 0")
+            if "file_sig" not in photo_cols:
+                conn.execute("ALTER TABLE photos ADD COLUMN file_sig TEXT NOT NULL DEFAULT ''")
+            if "migrated_from" not in photo_cols:
+                conn.execute("ALTER TABLE photos ADD COLUMN migrated_from TEXT NOT NULL DEFAULT ''")
+
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_file_sig ON photos(file_size, file_sig);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_migrated_from ON photos(migrated_from);")
+
     # ---------------------------------------------------------
     # VAULT ROOTS
     # ---------------------------------------------------------
@@ -225,40 +246,55 @@ class VaultDB:
             for r in rows:
                 d = dict(r)
                 d["enabled"] = bool(d["enabled"])
+                d["is_backup"] = bool(d.get("is_backup", 0))
                 d["online"] = os.path.isdir(d["path"])
                 out.append(d)
             return out
 
-    def add_root(self, path: str, name: Optional[str] = None) -> dict[str, Any]:
+    def add_root(self, path: str, name: Optional[str] = None, tier: str = "A", is_backup: bool = False) -> dict[str, Any]:
         norm_path = str(Path(path).expanduser().resolve())
         if not os.path.isdir(norm_path):
             raise ValueError(f"ディレクトリが見つかりません: {norm_path}")
+        safe_tier = validate_tier(tier)
         disp_name = (name or Path(norm_path).name or norm_path).strip()
         ts = now_iso()
         with self.connect() as conn:
             existing = conn.execute("SELECT * FROM vault_roots WHERE path = ?", (norm_path,)).fetchone()
             if existing:
-                conn.execute("UPDATE vault_roots SET enabled = 1, name = ? WHERE id = ?", (disp_name, existing["id"]))
+                # 再登録時は既存の tier / is_backup / enabled を保持する（誤ティア変更事故の防止）。
+                # 既存が is_backup=1 の場合も enabled=1 への強制変更はしない。
+                conn.execute("UPDATE vault_roots SET name = ? WHERE id = ?", (disp_name, existing["id"]))
                 rid = existing["id"]
             else:
+                # is_backup=True は重複表示防止のため初期状態で enabled=0（横断検索OFF）で登録
+                enabled = 0 if is_backup else 1
                 cur = conn.execute(
-                    "INSERT INTO vault_roots(name, path, enabled, created_at) VALUES (?, ?, 1, ?)",
-                    (disp_name, norm_path, ts),
+                    "INSERT INTO vault_roots(name, path, enabled, tier, is_backup, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (disp_name, norm_path, enabled, safe_tier, int(bool(is_backup)), ts),
                 )
                 rid = cur.lastrowid
         roots = [r for r in self.list_roots() if r["id"] == rid]
         return roots[0]
 
-    def update_root(self, root_id: int, enabled: Optional[bool] = None, name: Optional[str] = None) -> dict[str, Any]:
+    def update_root(
+        self,
+        root_id: int,
+        enabled: Optional[bool] = None,
+        name: Optional[str] = None,
+        tier: Optional[str] = None,
+        is_backup: Optional[bool] = None,
+    ) -> dict[str, Any]:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM vault_roots WHERE id = ?", (root_id,)).fetchone()
             if not row:
                 raise KeyError(f"Vault Root ID {root_id} not found")
             new_enabled = int(enabled) if enabled is not None else row["enabled"]
             new_name = name.strip() if (name is not None and name.strip()) else row["name"]
+            new_tier = validate_tier(tier) if tier is not None else row["tier"]
+            new_is_backup = int(bool(is_backup)) if is_backup is not None else row["is_backup"]
             conn.execute(
-                "UPDATE vault_roots SET enabled = ?, name = ? WHERE id = ?",
-                (new_enabled, new_name, root_id),
+                "UPDATE vault_roots SET enabled = ?, name = ?, tier = ?, is_backup = ? WHERE id = ?",
+                (new_enabled, new_name, new_tier, new_is_backup, root_id),
             )
         return [r for r in self.list_roots() if r["id"] == root_id][0]
 
@@ -330,6 +366,15 @@ class VaultDB:
         tag_logic: str = "AND",
         folder_path: str = "",
         root_ids: Optional[list[int]] = None,
+        tiers: Optional[list[str]] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        migrated_from: Optional[str] = None,
+        untagged_a: bool = False,
+        a_place: str = "",
+        a_theme: str = "",
+        a_subject: str = "",
+        a_other: str = "",
         sort: str = "date_desc",
         limit: int = 120,
         offset: int = 0,
@@ -366,6 +411,44 @@ class VaultDB:
                 where.append("p.folder_path = ?")
                 params.append(folder_path)
 
+            if tiers:
+                clean_tiers = [validate_tier(t) for t in tiers if str(t).strip()]
+                if clean_tiers:
+                    ph = ",".join("?" for _ in clean_tiers)
+                    where.append(f"r.tier IN ({ph})")
+                    params.extend(clean_tiers)
+
+            # taken_at の区切り文字差（YYYY:MM:DD / YYYY-MM-DD）を吸収した日付絞り込み。
+            # 空文字の写真は日付指定時に除外される（REPLACE結果が '' になるため比較で偽になる）。
+            if date_from:
+                where.append("REPLACE(SUBSTR(p.taken_at, 1, 10), ':', '-') >= ?")
+                params.append(str(date_from).strip())
+            if date_to:
+                where.append("REPLACE(SUBSTR(p.taken_at, 1, 10), ':', '-') <= ?")
+                params.append(str(date_to).strip())
+
+            if migrated_from is not None:
+                where.append("p.migrated_from = ?")
+                params.append(str(migrated_from))
+
+            if untagged_a:
+                where.append(
+                    "NOT EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag LIKE '#A/%')"
+                )
+
+            # #A/ 自由入力 4 項目の部分一致絞り込み（LIKE ワイルドカードはエスケープする）
+            for col, val in (("a_place", a_place), ("a_theme", a_theme), ("a_subject", a_subject), ("a_other", a_other)):
+                v = str(val or "").strip()
+                if not v:
+                    continue
+                prefix = {"a_place": "#A/場所/", "a_theme": "#A/テーマ/", "a_subject": "#A/被写体/", "a_other": "#A/その他/"}[col]
+                esc_v = v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                where.append(
+                    "EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id "
+                    f"AND pt.tag LIKE ? ESCAPE '\\')"
+                )
+                params.append(f"{prefix}%{esc_v}%")
+
             if tags:
                 clean_tags = [t.strip() for t in tags if t.strip()]
                 if clean_tags:
@@ -395,22 +478,44 @@ class VaultDB:
 
             where_sql = " AND ".join(where) if where else "1=1"
 
+            # #A/ 4項目ソート: 未設定を末尾へ送り、値昇順 → 撮影日時降順
+            a_sort_expr = {
+                "a_place_asc": "#A/場所/",
+                "a_theme_asc": "#A/テーマ/",
+                "a_subject_asc": "#A/被写体/",
+                "a_other_asc": "#A/その他/",
+            }
             order_map = {
                 "date_desc": "p.taken_at DESC, p.id DESC",
                 "date_asc": "p.taken_at ASC, p.id ASC",
                 "rating_desc": "p.rating DESC, p.taken_at DESC",
                 "focal_desc": "p.focal DESC, p.taken_at DESC",
                 "name_asc": "p.filename ASC",
+                "ext_asc": "p.ext ASC, p.taken_at DESC, p.id DESC",
+                "root_asc": "r.name ASC, p.taken_at DESC, p.id DESC",
             }
+            if sort in a_sort_expr:
+                pref = a_sort_expr[sort]
+                order_map[sort] = (
+                    f"(CASE WHEN EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id "
+                    f"AND pt.tag LIKE '{pref}%') THEN 1 ELSE 0 END) ASC, "
+                    f"(SELECT MIN(REPLACE(SUBSTR(pt.tag, {len(pref) + 1}), CHAR(9), '')) FROM photo_tags pt "
+                    f"WHERE pt.photo_id = p.id AND pt.tag LIKE '{pref}%') ASC, "
+                    "p.taken_at DESC, p.id DESC"
+                )
             order_sql = order_map.get(sort, order_map["date_desc"])
 
-            total = conn.execute(f"SELECT COUNT(*) AS c FROM photos p WHERE {where_sql}", params).fetchone()["c"]
+            total = conn.execute(
+                f"SELECT COUNT(*) AS c FROM photos p JOIN vault_roots r ON r.id = p.root_id WHERE {where_sql}",
+                params,
+            ).fetchone()["c"]
 
             rows = conn.execute(
                 f"""
-                SELECT p.*,
+                SELECT p.*, r.tier AS root_tier, r.name AS root_name,
                        (SELECT GROUP_CONCAT(pt.tag, '||') FROM photo_tags pt WHERE pt.photo_id = p.id) AS tag_concat
                 FROM photos p
+                JOIN vault_roots r ON r.id = p.root_id
                 WHERE {where_sql}
                 ORDER BY {order_sql}
                 LIMIT ? OFFSET ?
@@ -427,15 +532,30 @@ class VaultDB:
 
             return {"total": total, "limit": limit, "offset": offset, "items": items}
 
-    def get_facets(self) -> dict[str, Any]:
-        """現在有効(enabled=1)なVault Roots全体の統計・カメラ別・拡張子別・タグ別集計を返す。"""
+    def get_facets(self, tiers: Optional[list[str]] = None) -> dict[str, Any]:
+        """
+        有効(enabled=1)なVault Roots全体の統計・カメラ別・拡張子別・タグ別集計を返す。
+        tiers 指定時はそのティアのみを集計対象にする（メイン画面では ["B", "C"] を渡して A を完全除外）。
+        タグ集計からは #A/ プレフィックス（A画面専用の旧タグ名前空間）を除外する。
+        """
         with self.connect() as conn:
             root_clause, root_params = self._build_enabled_roots_clause(conn, None)
-            total = conn.execute(f"SELECT COUNT(*) AS c FROM photos p WHERE {root_clause}", root_params).fetchone()["c"]
+            tier_clause = ""
+            if tiers:
+                clean_tiers = [validate_tier(t) for t in tiers if str(t).strip()]
+                if clean_tiers:
+                    ph = ",".join("?" for _ in clean_tiers)
+                    tier_clause = f" AND r.tier IN ({ph})"
+                    root_params = list(root_params) + clean_tiers
+            total = conn.execute(
+                f"SELECT COUNT(*) AS c FROM photos p JOIN vault_roots r ON r.id = p.root_id WHERE {root_clause}{tier_clause}",
+                root_params,
+            ).fetchone()["c"]
             unlabeled = conn.execute(
                 f"""
                 SELECT COUNT(*) AS c FROM photos p
-                WHERE {root_clause}
+                JOIN vault_roots r ON r.id = p.root_id
+                WHERE {root_clause}{tier_clause}
                   AND NOT EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id)
                 """,
                 root_params,
@@ -446,7 +566,8 @@ class VaultDB:
                 for r in conn.execute(
                     f"""
                     SELECT p.camera, COUNT(*) AS c FROM photos p
-                    WHERE {root_clause}
+                    JOIN vault_roots r ON r.id = p.root_id
+                    WHERE {root_clause}{tier_clause}
                     GROUP BY p.camera
                     ORDER BY c DESC
                     """,
@@ -459,7 +580,8 @@ class VaultDB:
                 for r in conn.execute(
                     f"""
                     SELECT p.ext, COUNT(*) AS c FROM photos p
-                    WHERE {root_clause}
+                    JOIN vault_roots r ON r.id = p.root_id
+                    WHERE {root_clause}{tier_clause}
                     GROUP BY p.ext
                     ORDER BY c DESC
                     """,
@@ -472,7 +594,9 @@ class VaultDB:
                 SELECT pt.tag, COUNT(*) AS c
                 FROM photo_tags pt
                 JOIN photos p ON p.id = pt.photo_id
-                WHERE {root_clause}
+                JOIN vault_roots r ON r.id = p.root_id
+                WHERE {root_clause}{tier_clause}
+                  AND pt.tag NOT LIKE '#A/%'
                 GROUP BY pt.tag
                 ORDER BY c DESC
                 """,
@@ -480,11 +604,39 @@ class VaultDB:
             ).fetchall()
             tags = {r["tag"]: r["c"] for r in tag_rows}
 
+            tier_rows = conn.execute(
+                f"""
+                SELECT r.tier AS tier, COUNT(*) AS c
+                FROM photos p
+                JOIN vault_roots r ON r.id = p.root_id
+                WHERE {root_clause}{tier_clause}
+                GROUP BY r.tier
+                ORDER BY r.tier ASC
+                """,
+                root_params,
+            ).fetchall()
+            tier_counts = {r["tier"]: r["c"] for r in tier_rows}
+            tiers_out = [
+                {"tier": t, "count": tier_counts.get(t, 0)}
+                for t in ("A", "B", "C")
+            ]
+
+            migrated_from_a_count = conn.execute(
+                f"""
+                SELECT COUNT(*) AS c FROM photos p
+                JOIN vault_roots r ON r.id = p.root_id
+                WHERE {root_clause}{tier_clause} AND p.migrated_from = 'A'
+                """,
+                root_params,
+            ).fetchone()["c"]
+
             return {
                 "total": total,
                 "unlabeled": unlabeled,
                 "cameras": cams,
                 "extensions": exts,
+                "tiers": tiers_out,
+                "migrated_from_a_count": migrated_from_a_count,
                 "tags": tags,
             }
 
@@ -492,9 +644,10 @@ class VaultDB:
         with self.connect() as conn:
             r = conn.execute(
                 """
-                SELECT p.*,
+                SELECT p.*, r.tier AS root_tier, r.name AS root_name,
                        (SELECT GROUP_CONCAT(pt.tag, '||') FROM photo_tags pt WHERE pt.photo_id = p.id) AS tag_concat
                 FROM photos p
+                JOIN vault_roots r ON r.id = p.root_id
                 WHERE p.id = ?
                 """,
                 (photo_id,),
@@ -621,6 +774,78 @@ class VaultDB:
                 (new_path, new_folder, new_root_id, os.path.basename(new_path), now_iso(), photo_id),
             )
 
+    def update_photo_moved(
+        self,
+        photo_id: int,
+        new_path: str,
+        new_folder: str,
+        new_root_id: int,
+        new_cache_key: str,
+        new_cached_edge: int,
+        new_file_sig: str,
+        file_size: Optional[int] = None,
+        mtime_ns: Optional[int] = None,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        migrated_from: Optional[str] = None,
+    ) -> None:
+        """
+        写真移動・ティア変更時に id を維持したまま UPDATE する。
+        絶対に DELETE + INSERT しない（タグ・レーティング・メモ・stack_photos 紐付けを100%保持）。
+        width / height は None 指定時は既存値を保持する（sips 等の縮小済みデコード結果で上書きしない）。
+        migrated_from は None 指定時は既存値を維持し、"" または "A" のときだけ上書きする。
+        """
+        with self.connect() as conn:
+            row = conn.execute("SELECT width, height FROM photos WHERE id = ?", (photo_id,)).fetchone()
+            if not row:
+                raise KeyError(f"Photo {photo_id} not found")
+            new_width = int(width) if width is not None else row["width"]
+            new_height = int(height) if height is not None else row["height"]
+            conn.execute(
+                """
+                UPDATE photos
+                SET path = ?, folder_path = ?, root_id = ?, filename = ?,
+                    cache_key = ?, cached_edge = ?, file_sig = ?,
+                    file_size = COALESCE(?, file_size),
+                    mtime_ns = COALESCE(?, mtime_ns),
+                    width = ?, height = ?,
+                    migrated_from = COALESCE(?, migrated_from),
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    new_path, new_folder, new_root_id, os.path.basename(new_path),
+                    new_cache_key, int(new_cached_edge), new_file_sig,
+                    file_size, mtime_ns,
+                    new_width, new_height,
+                    migrated_from, now_iso(), photo_id,
+                ),
+            )
+
+    def clear_migrated_flag(self, photo_ids: list[int], remove_a_tags: bool = False) -> dict[str, Any]:
+        """
+        A→B 移行組の migrated_from フラグを '' へ戻す（整理完了）。
+        remove_a_tags=True のときは #A/ プレフィックスの旧タグだけを安全に削除し、正規タグは保持する。
+        """
+        unique_ids = list(dict.fromkeys(int(pid) for pid in photo_ids))
+        if not unique_ids:
+            return {"updated_count": 0, "removed_tag_count": 0}
+        placeholders = ",".join("?" for _ in unique_ids)
+        removed_tag_count = 0
+        with self.connect() as conn:
+            cur = conn.execute(
+                f"UPDATE photos SET migrated_from = '', updated_at = ? WHERE id IN ({placeholders}) AND migrated_from = 'A'",
+                [now_iso()] + unique_ids,
+            )
+            updated_count = cur.rowcount
+            if remove_a_tags:
+                cur2 = conn.execute(
+                    f"DELETE FROM photo_tags WHERE photo_id IN ({placeholders}) AND tag LIKE '#A/%'",
+                    unique_ids,
+                )
+                removed_tag_count = cur2.rowcount
+        return {"updated_count": updated_count, "removed_tag_count": removed_tag_count}
+
     # ---------------------------------------------------------
     # STACKING GROUPS & MULTIPLE THINKING NOTES
     # ---------------------------------------------------------
@@ -632,9 +857,11 @@ class VaultDB:
                 sid = s["id"]
                 p_rows = conn.execute(
                     """
-                    SELECT p.id, p.title, p.filename, p.ext, p.focal, p.aperture, p.rating, p.status
+                    SELECT p.id, p.title, p.filename, p.ext, p.focal, p.aperture, p.rating, p.status,
+                           p.cached_edge, r.tier AS root_tier
                     FROM stack_photos sp
                     JOIN photos p ON p.id = sp.photo_id
+                    JOIN vault_roots r ON r.id = p.root_id
                     WHERE sp.stack_id = ?
                     ORDER BY sp.position ASC, sp.photo_id ASC
                     """,

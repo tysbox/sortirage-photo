@@ -38,6 +38,7 @@
     </div>
 
     <div class="header-right">
+      <a class="archive-link" id="archiveLinkBtn" href="/archive" title="A保管庫（予備保管300px専用ダッシュボード）を開く">A保管庫 ↗</a>
       <button class="mode-pill" id="modeToggleBtn" title="PC編集モードとAndroid閲覧専用モードを切替">
         <span id="modeIcon">●</span>
         <span id="modeLabel">STUDIO EDIT</span>
@@ -70,6 +71,16 @@
             <div class="root-input-row">
               <input type="text" id="newRootPathInput" class="root-path-input" placeholder="/Volumes/SSD/Photos..." />
               <button class="mini-tree-btn" id="pickFolderBtn" title="OSのフォルダ選択ダイアログを開く">選択...</button>
+            </div>
+            <div class="root-input-row">
+              <select id="newRootTierSelect" class="mini-select root-tier-select" title="プレビュー解像度ティア">
+                <option value="A" selected>A:300</option>
+                <option value="B">B:1200</option>
+                <option value="C">C:2400</option>
+              </select>
+              <label class="root-backup-label" title="バックアップ専用ルートは初期状態で横断検索OFF">
+                <input type="checkbox" id="newRootBackupChk" /> バックアップ
+              </label>
               <button class="mini-tree-btn" id="addRootBtn" style="color:var(--accent-gold); border-color:var(--accent-gold);">＋登録</button>
             </div>
           </div>
@@ -107,6 +118,33 @@
           <button class="mini-tree-btn" id="clearExtBtn" title="拡張子フィルタを解除">解除</button>
         </div>
         <div class="chip-row" id="extChips"></div>
+      </div>
+
+      <!-- TIER FILTER (B:1200 / C:2400 — A は /archive 専用) -->
+      <div>
+        <div class="pane-section-title">
+          <span>Preview Tier</span>
+          <button class="mini-tree-btn" id="clearTierBtn" title="ティアフィルタを解除">解除</button>
+        </div>
+        <div class="chip-row" id="tierChips"></div>
+      </div>
+
+      <!-- A→B MIGRATED GROUP (FROM A) -->
+      <div class="edit-only">
+        <div class="pane-section-title">
+          <span>A→B 移行組</span>
+          <span class="migrated-count" id="migratedCount">0</span>
+        </div>
+        <div class="migrated-actions">
+          <button class="filter-chip migrated-chip" id="migratedFilterBtn" title="A→B移行組のみ表示">FROM A のみ</button>
+          <button class="mini-tree-btn" id="selectMigratedBtn" title="移行組を一括選択">一括選択</button>
+        </div>
+        <div class="migrated-actions">
+          <label class="migrated-chk-label" title="整理完了時に #A/ 旧タグも一括削除します（正規タグは保持）">
+            <input type="checkbox" id="removeATagsChk" /> 不要な #A/ 旧タグも削除
+          </label>
+          <button class="mini-tree-btn migrated-clear-btn" id="clearMigratedBtn" title="移行組のFROM A表示を解除し通常色へ戻す">✓ 整理完了（通常色に戻す）</button>
+        </div>
       </div>
 
       <!-- CAMERA TELEMETRY -->
@@ -255,6 +293,7 @@
           </div>
           <div class="cat-dropdown-list" id="catDropdownList"></div>
           <div class="assigned-tags" id="inspAssignedTags"></div>
+          <div id="inspLegacyTags" style="display:none;"></div>
         </div>
 
         <div>

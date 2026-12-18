@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<meta name="theme-color" content="#2a2522" />
+<link rel="manifest" href="/manifest.json" />
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+<title>SORTRIAGE // A-ARCHIVE 予備保管・仕分けワークスペース</title>
+<link rel="stylesheet" href="/static/archive.css?v=1" />
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- 1. TOP TOOLBAR (3 BANDS) -->
+  <header class="toolbar">
+    <div class="tb-row tb-row-1">
+      <a class="back-btn" href="/" title="メイン画面（/ : B・Cのみ表示）へ戻る">
+        <span>← メイン(B/C)</span>
+        <span class="back-sent-pill" id="sentCountPill">B送信済 0</span>
+      </a>
+      <div class="brand">
+        <span class="dot"></span>
+        <span>A-ARCHIVE</span>
+        <span class="sub-badge">A一覧のみ · 300px · S固定 / ホバー4倍</span>
+      </div>
+      <span class="count-stat" id="countStat">表示 <strong>0</strong> / 0</span>
+
+      <div class="search-all-wrap">
+        <input type="text" id="qInput" class="tb-input" placeholder="全項目検索 [/]" />
+        <button type="button" class="search-x" id="clearQBtn" title="クリア">×</button>
+      </div>
+
+      <select id="formatFilter" class="tb-input" title="フォーマット">
+        <option value="">形式: 全て</option>
+        <option value="CR3">CR3</option>
+        <option value="DNG">DNG</option>
+        <option value="CR2">CR2</option>
+        <option value="TIFF">TIFF</option>
+        <option value="PNG">PNG</option>
+        <option value="JPG">JPG</option>
+        <option value="WEBP">WEBP</option>
+      </select>
+
+      <div class="date-pair" title="撮影日範囲">
+        <input type="date" id="dateFrom" class="tb-input" />
+        <span>〜</span>
+        <input type="date" id="dateTo" class="tb-input" />
+      </div>
+
+      <select id="sortSelect" class="tb-input" title="並び替え">
+        <option value="date_desc">並替: 日時 新→旧</option>
+        <option value="date_asc">並替: 日時 旧→新</option>
+        <option value="ext_asc">並替: 形式順</option>
+        <option value="a_place_asc">並替: 場所順</option>
+        <option value="a_theme_asc">並替: テーマ順</option>
+        <option value="a_subject_asc">並替: 被写体順</option>
+        <option value="a_other_asc">並替: その他順</option>
+        <option value="root_asc">並替: Aドライブ順</option>
+        <option value="name_asc">並替: ファイル名順</option>
+      </select>
+
+      <div class="tb-spacer"></div>
+      <button type="button" class="mode-pill" id="modeBtn"><span>●</span><span id="modeLabel">EDIT</span></button>
+      <button type="button" class="tb-btn" id="helpBtn" title="操作ガイド (?)">?</button>
+    </div>
+
+    <!-- Row 2: Pure Free-Text Tag Filters (NO PRESETS) -->
+    <div class="tb-row tb-row-2">
+      <div class="free-filter-field" id="ffPlaceWrap">
+        <span class="ff-tag place">場所</span>
+        <input type="text" id="fPlace" placeholder="自由入力で絞込..." />
+      </div>
+      <div class="free-filter-field" id="ffThemeWrap">
+        <span class="ff-tag theme">テーマ</span>
+        <input type="text" id="fTheme" placeholder="自由入力で絞込..." />
+      </div>
+      <div class="free-filter-field" id="ffSubjectWrap">
+        <span class="ff-tag subject">被写体</span>
+        <input type="text" id="fSubject" placeholder="自由入力で絞込..." />
+      </div>
+      <div class="free-filter-field" id="ffOtherWrap">
+        <span class="ff-tag other">その他</span>
+        <input type="text" id="fOther" placeholder="自由入力で絞込..." />
+      </div>
+
+      <button type="button" class="tb-btn" id="untaggedBtn">未タグのみ</button>
+      <button type="button" class="tb-btn edit-only" id="selectAllBtn">表示全選択</button>
+      <button type="button" class="tb-btn" id="resetFilterBtn">条件クリア</button>
+    </div>
+
+    <!-- Row 3: LEFT = A-only view/move tabs | RIGHT = B promotion drop/click targets (NO C) -->
+    <div class="tb-row tb-row-drives" id="driveTabsRow"></div>
+  </header>
+
+  <!-- 2. UNIFORM S-SIZE GRID (TEXT ABOVE THUMB, A ONLY) -->
+  <main class="grid-scroll" id="gridScroll">
+    <div class="index-grid" id="indexGrid"></div>
+    <div class="load-more-bar" id="loadMoreBar" style="display:none;">
+      <button type="button" class="tb-btn" id="loadMoreBtn">もっと読む</button>
+    </div>
+  </main>
+
+  <!-- 3. ALWAYS-VISIBLE BOTTOM WORKSPACE DOCK -->
+  <footer class="action-dock edit-only" id="actionDock">
+    <div class="dock-row dock-row-1">
+      <span class="sel-badge" id="selBadge">選択 0枚</span>
+      <button type="button" class="dock-btn" id="clearSelBtn">選択解除</button>
+      <button type="button" class="dock-btn" id="loadFocusedBtn" title="選択中写真の現在の4項目を入力欄へ読込">← 現タグ読込</button>
+      <button type="button" class="dock-collapse-btn" id="dockCollapseBtn">タグ欄 ▾</button>
+
+      <div class="dock-sep"></div>
+
+      <div class="dock-body">
+        <div class="edit-field" title="自由入力（内部では #A/場所/ へ隔離保存）。空欄は既存値を維持、消去は右端の『消』">
+          <span class="ff-tag place">場</span>
+          <input type="text" id="inPlace" placeholder="場所 (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inPlace" title="空欄へ消去指定">消</button>
+        </div>
+        <div class="edit-field" title="自由入力（内部では #A/テーマ/ へ隔離保存）">
+          <span class="ff-tag theme">テ</span>
+          <input type="text" id="inTheme" placeholder="テーマ (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inTheme" title="空欄へ消去指定">消</button>
+        </div>
+        <div class="edit-field" title="自由入力（内部では #A/被写体/ へ隔離保存）">
+          <span class="ff-tag subject">被</span>
+          <input type="text" id="inSubject" placeholder="被写体 (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inSubject" title="空欄へ消去指定">消</button>
+        </div>
+        <div class="edit-field" title="自由入力（内部では #A/その他/ へ隔離保存）">
+          <span class="ff-tag other">他</span>
+          <input type="text" id="inOther" placeholder="その他 (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inOther" title="空欄へ消去指定">消</button>
+        </div>
+        <button type="button" class="dock-btn gold" id="applyTagBtn">✓ タグ生成 / 一括適用</button>
+      </div>
+    </div>
+
+    <div class="dock-row">
+      <span class="dock-group-label">コピペ:</span>
+      <button type="button" class="dock-btn" id="copyBtn" title="フォーカス中写真の4項目タグをコピー [C]">📋 コピー [C]</button>
+      <button type="button" class="dock-btn" id="pasteMergeBtn" title="コピー元の入力がある項目だけ反映 [V]">追記 [V]</button>
+      <button type="button" class="dock-btn" id="pasteReplaceBtn" title="4項目すべてを完全置換 [Shift+V]">上書き [⇧V]</button>
+      <button type="button" class="dock-btn undo" id="undoBtn" disabled title="直前のタグ変更・コピペを元に戻す [⌘Z]（実ファイル移動は対象外）">↩ 戻す [⌘Z]</button>
+
+      <div class="copied-box" id="copiedBox">コピー中: なし</div>
+
+      <div class="dock-spacer"></div>
+
+      <!-- A-internal drive move -->
+      <div class="move-cluster" title="Aカテゴリ内の別ドライブへ移動（300px維持・上部AタブへD&Dでも可）">
+        <span class="dock-group-label">A内移動:</span>
+        <select id="moveDriveSelect" class="tb-input"></select>
+        <button type="button" class="dock-btn" id="moveDriveBtn">移動</button>
+      </div>
+
+      <div class="dock-sep"></div>
+
+      <!-- ALWAYS-VISIBLE direct 1-click B promotion buttons (NO hidden dropdown, NO native disabled) -->
+      <div class="move-cluster" id="dockBPromoteCluster" title="AからBへ一方通行で昇格送信（#A/タグ保持・migrated_from='A'・A画面から除外）">
+        <span class="dock-group-label b-lbl">Bへ昇格:</span>
+      </div>
+    </div>
+  </footer>
+
+</div>
+
+<!-- 4. HOVER 4x MAGNIFICATION POPOVER (L-SIZE) -->
+<div class="hover-loupe" id="hoverLoupe">
+  <div class="loupe-header">
+    <div class="loupe-title-row">
+      <span class="loupe-fn" id="loupeFn">-</span>
+      <span class="loupe-date" id="loupeDate">-</span>
+    </div>
+    <div class="loupe-tags" id="loupeTags"></div>
+  </div>
+  <div class="loupe-img-wrap">
+    <img id="loupeImg" src="" alt="" />
+    <span class="loupe-scale-badge">4× 拡大 (L相当) · A·300px</span>
+  </div>
+  <div class="loupe-exif" id="loupeExif">-</div>
+</div>
+
+<!-- 5. LIGHTBOX (100% FULL-RES CHECK & ONE-WAY A→B PROMOTION) -->
+<div class="lightbox" id="lightbox">
+  <div class="lb-top">
+    <div class="lb-title-wrap">
+      <span id="lbCounter">1/1</span>
+      <strong id="lbTitle">-</strong>
+    </div>
+    <div class="lb-actions">
+      <button type="button" class="tb-btn lb-full-btn" id="lbFullBtn">🔍 100% 原寸確認</button>
+      <button type="button" class="tb-btn" id="lbFinderBtn">📂 Finder表示</button>
+      <select id="lbPromoteBSelect" class="tb-input edit-only"></select>
+      <button type="button" class="dock-btn cyan edit-only" id="lbPromoteBBtn">Bへ昇格 ↗</button>
+      <button type="button" class="tb-btn" id="lbCloseBtn">閉じる [ESC]</button>
+    </div>
+  </div>
+  <div class="lb-stage">
+    <button type="button" class="lb-nav prev" id="lbPrevBtn">◀</button>
+    <div class="lb-frame">
+      <img id="lbImg" src="" alt="" />
+      <span class="lb-badge" id="lbBadge">A·300px キャッシュ（ピント確認は「100% 原寸確認」）</span>
+    </div>
+    <button type="button" class="lb-nav next" id="lbNextBtn">▶</button>
+  </div>
+  <div class="lb-bottom">
+    <div id="lbExif">-</div>
+    <div id="lbTags"></div>
+  </div>
+</div>
+
+<!-- 6. HELP MODAL -->
+<div class="modal-backdrop" id="helpModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong>A-ARCHIVE 操作ガイド</strong>
+      <button type="button" class="tb-btn" id="closeHelpBtn">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="sc-grid">
+        <div class="sc-row"><span>4倍拡大プレビュー</span><span>カードへホバー</span></div>
+        <div class="sc-row"><span>A内ドライブ移動</span><span>上部AタブへD&amp;D / 下部「A内移動」</span></div>
+        <div class="sc-row"><span>A→B 昇格移動</span><span>上部/下部の <code>↗ Bルート</code> へD&amp;D or クリック</span></div>
+        <div class="sc-row"><span>範囲一括選択</span><span><kbd>Shift</kbd>+クリック</span></div>
+        <div class="sc-row"><span>個別追加・解除</span><span><kbd>⌘/Ctrl</kbd>+クリック</span></div>
+        <div class="sc-row"><span>表示中を全選択</span><span><kbd>⌘/Ctrl</kbd>+<kbd>A</kbd></span></div>
+        <div class="sc-row"><span>4項目タグコピー</span><span><kbd>C</kbd> / カード右下「C」</span></div>
+        <div class="sc-row"><span>スマート追記</span><span><kbd>V</kbd> / カード右下「貼」</span></div>
+        <div class="sc-row"><span>4項目完全上書き</span><span><kbd>Shift</kbd>+<kbd>V</kbd></span></div>
+        <div class="sc-row"><span>直前のタグ操作を戻す</span><span><kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd>（移動は対象外）</span></div>
+        <div class="sc-row"><span>原寸ライトボックス</span><span><kbd>Space</kbd> / ダブルクリック</span></div>
+        <div class="sc-row"><span>全項目検索へ移動</span><span><kbd>/</kbd></span></div>
+      </div>
+      <div class="help-note">
+        ・<strong>表示スコープ：</strong> この画面（<code>/archive</code>）の一覧・タブ表示・件数集計は <strong>A（300px）のみ</strong>。右側の <code>↗ Bルート</code> は <strong>昇格移動専用の送信先</strong>（クリックしてもB一覧には切り替わらず、選択中のカットを即送信）。<strong>CはA画面に一切表示しません</strong>。<br>
+        ・<strong>タグ名前空間隔離：</strong> 自由入力の4項目はDBの <code>photo_tags</code> に <code>#A/場所/</code>・<code>#A/テーマ/</code>・<code>#A/被写体/</code>・<code>#A/その他/</code> として保存されます。<br>
+        ・<strong>Undo の範囲：</strong> <kbd>⌘Z</kbd> で戻せるのはタグ編集・コピペのみです。<strong>実ファイル移動（A内移動・B昇格）はUndo対象外</strong>です。
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="/static/archive.js?v=1"></script>
+</body>
+</html>

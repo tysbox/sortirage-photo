@@ -39,6 +39,13 @@ from .config import (
     normalize_ext,
 )
 from .database import VaultDB, now_iso
+from .tier_manager import (
+    compute_file_sig,
+    delete_cache_webp,
+    get_tier_spec,
+    match_external_moves,
+    replace_cache_for_photo,
+)
 
 try:
     import rawpy  # type: ignore
@@ -237,12 +244,14 @@ def generate_single_webp_cache(
     max_edge: int = MAX_PREVIEW_EDGE,
     quality: int = WEBP_QUALITY,
     orientation: Optional[int] = None,
+    force: bool = False,
 ) -> tuple[bool, int, int]:
     """
     単一キャッシュ仕様：長辺1200px WebP を1枚だけ生成する。
+    force=True のときは既存 .webp があってもスキップせず再生成する（原子的上書き）。
     """
     out_path = cache_webp_path(cache_dir, cache_key)
-    if out_path.exists() and out_path.stat().st_size > 200:
+    if not force and out_path.exists() and out_path.stat().st_size > 200:
         return True, 0, 0
 
     im = _load_pil_image(filepath, exiftool_bin=exiftool_bin, max_edge=max_edge, orientation=orientation)
@@ -532,6 +541,38 @@ class ScanManager:
             resolved.mkdir(parents=True, exist_ok=True)
             self.cache_dir = resolved
 
+    def replace_cache_for_photo(
+        self,
+        old_cache_key: str,
+        new_cache_key: str,
+        filepath: str,
+        target_tier: str,
+        orientation: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """
+        tier_manager.replace_cache_for_photo() への薄いラッパー。
+        常に self.cache_dir と self.exiftool_bin を使用する。
+        orientation は呼び出し側が事前取得した EXIF Orientation を渡す
+        （単枚処理のみ read_metadata_batch([filepath]) で補完可）。
+        """
+        return replace_cache_for_photo(
+            self.cache_dir,
+            old_cache_key,
+            new_cache_key,
+            filepath,
+            target_tier,
+            lambda fp, cdir, ckey, edge, quality, force: generate_single_webp_cache(
+                fp,
+                cdir,
+                ckey,
+                exiftool_bin=self.exiftool_bin,
+                max_edge=edge,
+                quality=quality,
+                orientation=orientation,
+                force=force,
+            ),
+        )
+
     def start_scan_async(self, root_id: Optional[int] = None) -> bool:
         with self._lock:
             if self._state["scanning"]:
@@ -554,6 +595,14 @@ class ScanManager:
         return True
 
     def scan_sync(self, root_id: Optional[int] = None) -> dict[str, Any]:
+        """
+        2フェーズ差分スキャン（アプリ外移動のメタデータ保護対応）:
+          Phase 1: オンラインルートのみ探索し、stale/new レコードを収集（オフラインルートは絶対に stale 判定しない）
+          Phase 2: tier_manager.match_external_moves() で (file_size, file_sig) 1対1照合し、
+                   マッチ分は id 維持 UPDATE（update_photo_moved）＋新ティア解像度の .webp 入替
+          Phase 3: 未マッチ stale は DELETE ＋旧 .webp 掃除、未マッチ new は新規登録
+        アプリ外移動（別ドライブ間）は「全スキャン」時に自動検知されます。
+        """
         # 後から exiftool をインストールしても再検出できるよう毎回確認
         self.exiftool_bin = find_exiftool()
         with self._lock:
@@ -562,10 +611,16 @@ class ScanManager:
             roots = self.db.list_roots()
             targets = [r for r in roots if (root_id is None and r["enabled"]) or (r["id"] == root_id)]
 
+            all_stale: list[dict[str, Any]] = []
+            all_new: list[dict[str, Any]] = []
+            per_root: dict[int, dict[str, Any]] = {}
+
+            # ---------- Phase 1: 探索・収集 ----------
             for root in targets:
                 rpath = root["path"]
                 rid = root["id"]
                 if not os.path.isdir(rpath):
+                    # オフライン保護: ディスクに無いルートは絶対に stale 判定・削除しない
                     with self._lock:
                         self._state["last_message"] = f"オフラインのためスキップ: {root['name']}"
                     continue
@@ -598,18 +653,35 @@ class ScanManager:
 
                 with self.db.connect() as conn:
                     existing_rows = conn.execute(
-                        "SELECT id, path, file_size, mtime_ns, cache_key FROM photos WHERE root_id = ?",
+                        "SELECT id, path, file_size, mtime_ns, cache_key, cached_edge, file_sig FROM photos WHERE root_id = ?",
                         (rid,),
                     ).fetchall()
                 existing_map = {r["path"]: dict(r) for r in existing_rows}
 
-                stale_ids = [info["id"] for p, info in existing_map.items() if p not in discovered]
-                if stale_ids:
-                    with self.db.connect() as conn:
-                        conn.executemany("DELETE FROM photos WHERE id = ?", [(sid,) for sid in stale_ids])
-                    with self._lock:
-                        self._state["removed"] += len(stale_ids)
+                # 既存行で file_sig が空のものはディスク上にあればここで補完する
+                for pfull, ex in existing_map.items():
+                    if not (ex.get("file_sig") or "").strip() and pfull in discovered:
+                        sig = compute_file_sig(pfull)
+                        if sig:
+                            with self.db.connect() as conn:
+                                conn.execute("UPDATE photos SET file_sig = ? WHERE id = ?", (sig, ex["id"]))
+                            ex["file_sig"] = sig
 
+                stale_records = [
+                    {
+                        "id": ex["id"],
+                        "path": pfull,
+                        "file_size": ex["file_size"],
+                        "file_sig": ex.get("file_sig") or "",
+                        "cache_key": ex["cache_key"],
+                        "cached_edge": ex.get("cached_edge") or 0,
+                        "src_tier": root["tier"],
+                    }
+                    for pfull, ex in existing_map.items()
+                    if pfull not in discovered
+                ]
+
+                new_records = []
                 to_index: list[tuple[str, int, int, bool]] = []
                 for full, (fsize, mtime_ns) in discovered.items():
                     ex = existing_map.get(full)
@@ -618,73 +690,233 @@ class ScanManager:
                     else:
                         ckey = ex["cache_key"]
                         cpath = cache_webp_path(self.cache_dir, ckey)
-                        if ex["file_size"] != fsize or ex["mtime_ns"] != mtime_ns or not cpath.exists():
+                        target_edge = get_tier_spec(root["tier"])["edge"]
+                        if (
+                            ex["file_size"] != fsize
+                            or ex["mtime_ns"] != mtime_ns
+                            or not cpath.exists()
+                            or (ex.get("cached_edge") or 0) != target_edge
+                        ):
                             to_index.append((full, fsize, mtime_ns, False))
                         else:
                             with self._lock:
                                 self._state["processed"] += 1
 
-                if to_index:
-                    meta_map = read_metadata_batch([t[0] for t in to_index], self.exiftool_bin)
-                    max_workers = min(8, max(2, os.cpu_count() or 4))
+                per_root[rid] = {
+                    "root": root,
+                    "existing_map": existing_map,
+                    "stale_records": stale_records,
+                    "to_index": to_index,
+                }
+                all_stale.extend(stale_records)
 
-                    def _process_one(item: tuple[str, int, int, bool]) -> dict[str, Any]:
-                        full, fsize, mtime_ns, is_new = item
-                        ckey = make_cache_key(full, fsize, mtime_ns)
-                        meta = meta_map.get(full, {})
-                        ok, cw, ch = generate_single_webp_cache(
-                            full,
-                            self.cache_dir,
-                            ckey,
-                            exiftool_bin=self.exiftool_bin,
-                            orientation=meta.get("orientation"),
+            # ---------- Phase 2: アプリ外移動の1対1照合 ----------
+            # 別ドライブ間のアプリ外移動は全ルートスキャン時（root_id is None）のみ照合し、
+            # 1ルート指定スキャンでは同一ルート内移動のみを対象にする。
+            if root_id is None:
+                # 新規発見ファイルの仮レコード（file_sig はディスクから即時計算）
+                for rid, info in per_root.items():
+                    root = info["root"]
+                    for full, fsize, mtime_ns, is_new in info["to_index"]:
+                        if not is_new:
+                            continue
+                        all_new.append(
+                            {
+                                "root_id": rid,
+                                "root_tier": root["tier"],
+                                "path": full,
+                                "file_size": fsize,
+                                "mtime_ns": mtime_ns,
+                                "file_sig": compute_file_sig(full),
+                            }
                         )
-                        w = meta.get("width") or cw
-                        h = meta.get("height") or ch
-                        return {
-                            "full": full,
-                            "fsize": fsize,
-                            "mtime_ns": mtime_ns,
-                            "is_new": is_new,
-                            "ckey": ckey,
-                            "ok": ok,
-                            "meta": meta,
-                            "width": w,
-                            "height": h,
-                        }
+                matched_pairs, unmatched_stale, unmatched_new = match_external_moves(all_stale, all_new)
+            else:
+                info = next(iter(per_root.values()), None)
+                if info is not None:
+                    root = info["root"]
+                    for full, fsize, mtime_ns, is_new in info["to_index"]:
+                        if not is_new:
+                            continue
+                        all_new.append(
+                            {
+                                "root_id": root["id"],
+                                "root_tier": root["tier"],
+                                "path": full,
+                                "file_size": fsize,
+                                "mtime_ns": mtime_ns,
+                                "file_sig": compute_file_sig(full),
+                            }
+                        )
+                    # 同一ルート内移動のみ照合
+                    matched_pairs, unmatched_stale, unmatched_new = match_external_moves(
+                        info["stale_records"], all_new
+                    )
+                else:
+                    matched_pairs, unmatched_stale, unmatched_new = [], [], []
 
-                    ts = now_iso()
-                    batch_records: list[dict[str, Any]] = []
-                    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                        futures = [pool.submit(_process_one, it) for it in to_index]
-                        for fut in as_completed(futures):
-                            res = fut.result()
-                            batch_records.append(res)
-                            with self._lock:
-                                self._state["processed"] += 1
-                                if not res["ok"]:
-                                    self._state["errors"] += 1
-                                self._state["last_message"] = (
-                                    f"{root['name']}: {self._state['processed']}/{self._state['total_found']} 処理中"
-                                )
-                            if len(batch_records) >= 50:
-                                self._commit_batch(rid, batch_records, ts)
-                                batch_records.clear()
+            stale_by_id = {rec["id"]: rec for rec in all_stale}
+            matched_stale_ids = {pair[0]["id"] for pair in matched_pairs}
+            matched_new_paths = {pair[1]["path"] for pair in matched_pairs}
 
-                    if batch_records:
-                        self._commit_batch(rid, batch_records, ts)
+            # マッチ分（アプリ外移動）: id 維持 UPDATE ＋新ティア解像度の .webp 入替
+            for stale_rec, new_rec in matched_pairs:
+                self._apply_external_move(stale_rec, new_rec)
 
+            # ---------- Phase 3: 未マッチ分の処理 ----------
+            # 未マッチ stale: DB から DELETE ＋旧 .webp 掃除
+            for rid, info in per_root.items():
+                for rec in info["stale_records"]:
+                    if rec["id"] in matched_stale_ids:
+                        continue
+                    with self.db.connect() as conn:
+                        conn.execute("DELETE FROM photos WHERE id = ?", (rec["id"],))
+                    delete_cache_webp(self.cache_dir, rec["cache_key"])
+                    with self._lock:
+                        self._state["removed"] += 1
+
+            # 未マッチ new / 既存更新分: 従来どおりのバッチ生成・登録
+            for rid, info in per_root.items():
+                root = info["root"]
+                remaining = [
+                    item for item in info["to_index"]
+                    if not (item[3] and item[0] in matched_new_paths)
+                ]
+                if remaining:
+                    self._scan_root_batch(rid, root, remaining)
                 self.db.mark_root_scanned(rid)
 
             with self._lock:
                 err_suffix = f", エラー: {self._state['errors']}" if self._state["errors"] else ""
                 self._state["last_message"] = (
-                    f"スキャン完了 (新規: {self._state['added']}, 更新: {self._state['updated']}, 削除: {self._state['removed']}{err_suffix})"
+                    f"スキャン完了 (新規: {self._state['added']}, 更新: {self._state['updated']}, "
+                    f"削除: {self._state['removed']}, 外部移動: {len(matched_pairs)}{err_suffix})"
                 )
         finally:
             with self._lock:
                 self._state["scanning"] = False
         return self.get_status()
+
+    def _apply_external_move(self, stale_rec: dict[str, Any], new_rec: dict[str, Any]) -> None:
+        """
+        アプリ外移動マッチ分: 旧 .webp を保護しつつ新ティア解像度へ入替し、id 維持 UPDATE する。
+        migrated_from は A→B のときだけ "A" を記録、B→A のときは "" へリセット、
+        それ以外（A↔A / B↔B / B→C）では None（既存値維持）とする。
+        """
+        new_path = new_rec["path"]
+        fsize = new_rec["file_size"]
+        mtime_ns = new_rec["mtime_ns"]
+        new_ckey = make_cache_key(new_path, fsize, mtime_ns)
+        meta = read_metadata_batch([new_path], self.exiftool_bin).get(new_path, {})
+        res = self.replace_cache_for_photo(
+            stale_rec["cache_key"],
+            new_ckey,
+            new_path,
+            new_rec["root_tier"],
+            orientation=meta.get("orientation"),
+        )
+        src_tier = stale_rec.get("src_tier") or ""
+        dst_tier = new_rec.get("root_tier") or ""
+        if src_tier == "A" and dst_tier == "B":
+            migrated_from = "A"
+        elif src_tier == "B" and dst_tier == "A":
+            migrated_from = ""
+        else:
+            migrated_from = None
+        if res["ok"]:
+            self.db.update_photo_moved(
+                stale_rec["id"],
+                new_path,
+                os.path.dirname(new_path),
+                new_rec["root_id"],
+                new_ckey,
+                res["cached_edge"],
+                new_rec["file_sig"],
+                file_size=fsize,
+                mtime_ns=mtime_ns,
+                migrated_from=migrated_from,
+                # width/height は既存値を保持（sips 縮小デコード値で上書きしない）
+            )
+            with self._lock:
+                self._state["updated"] += 1
+                self._state["last_message"] = f"アプリ外移動を検出しメタデータを保護: {os.path.basename(new_path)}"
+        else:
+            # 新 .webp 生成失敗: 旧 .webp は保護済み。DB は新パスへ UPDATE し、
+            # cached_edge=0 として次回スキャンで再試行させる。
+            self.db.update_photo_moved(
+                stale_rec["id"],
+                new_path,
+                os.path.dirname(new_path),
+                new_rec["root_id"],
+                new_ckey,
+                0,
+                new_rec["file_sig"],
+                file_size=fsize,
+                mtime_ns=mtime_ns,
+                migrated_from=migrated_from,
+            )
+            with self._lock:
+                self._state["errors"] += 1
+
+    def _scan_root_batch(self, rid: int, root: dict[str, Any], to_index: list[tuple[str, int, int, bool]]) -> None:
+        """新規・更新ファイルのバッチ生成（ティア解像度・file_sig・cached_edge 対応）。"""
+        spec = get_tier_spec(root["tier"])
+        target_edge = spec["edge"]
+        target_quality = spec["quality"]
+
+        meta_map = read_metadata_batch([t[0] for t in to_index], self.exiftool_bin)
+        max_workers = min(8, max(2, os.cpu_count() or 4))
+
+        def _process_one(item: tuple[str, int, int, bool]) -> dict[str, Any]:
+            full, fsize, mtime_ns, is_new = item
+            ckey = make_cache_key(full, fsize, mtime_ns)
+            meta = meta_map.get(full, {})
+            ok, cw, ch = generate_single_webp_cache(
+                full,
+                self.cache_dir,
+                ckey,
+                exiftool_bin=self.exiftool_bin,
+                max_edge=target_edge,
+                quality=target_quality,
+                orientation=meta.get("orientation"),
+                force=True,
+            )
+            w = meta.get("width") or cw
+            h = meta.get("height") or ch
+            return {
+                "full": full,
+                "fsize": fsize,
+                "mtime_ns": mtime_ns,
+                "is_new": is_new,
+                "ckey": ckey,
+                "ok": ok,
+                "meta": meta,
+                "width": w,
+                "height": h,
+                "file_sig": compute_file_sig(full),
+                "cached_edge": target_edge if ok else 0,
+            }
+
+        ts = now_iso()
+        batch_records: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = [pool.submit(_process_one, it) for it in to_index]
+            for fut in as_completed(futures):
+                res = fut.result()
+                batch_records.append(res)
+                with self._lock:
+                    self._state["processed"] += 1
+                    if not res["ok"]:
+                        self._state["errors"] += 1
+                    self._state["last_message"] = (
+                        f"{root['name']}: {self._state['processed']}/{self._state['total_found']} 処理中"
+                    )
+                if len(batch_records) >= 50:
+                    self._commit_batch(rid, batch_records, ts)
+                    batch_records.clear()
+
+        if batch_records:
+            self._commit_batch(rid, batch_records, ts)
 
     def _commit_batch(self, root_id: int, records: list[dict[str, Any]], ts: str) -> None:
         added_n = 0
@@ -704,8 +936,8 @@ class ScanManager:
                             root_id, path, folder_path, filename, title, ext,
                             file_size, mtime_ns, cache_key, taken_at,
                             camera, lens, focal, aperture, shutter, iso, ev,
-                            width, height, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            width, height, cached_edge, file_sig, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(path) DO UPDATE SET
                             file_size = excluded.file_size,
                             mtime_ns = excluded.mtime_ns,
@@ -720,6 +952,8 @@ class ScanManager:
                             ev = excluded.ev,
                             width = excluded.width,
                             height = excluded.height,
+                            cached_edge = excluded.cached_edge,
+                            file_sig = excluded.file_sig,
                             updated_at = excluded.updated_at
                         """,
                         (
@@ -728,6 +962,7 @@ class ScanManager:
                             m.get("camera", ""), m.get("lens", ""), float(m.get("focal") or 0.0),
                             m.get("aperture", ""), m.get("shutter", ""), int(m.get("iso") or 0),
                             m.get("ev", ""), int(r["width"] or 0), int(r["height"] or 0),
+                            int(r.get("cached_edge") or 0), str(r.get("file_sig") or ""),
                             ts, ts,
                         ),
                     )
@@ -738,7 +973,7 @@ class ScanManager:
                         UPDATE photos
                         SET file_size=?, mtime_ns=?, cache_key=?, taken_at=?,
                             camera=?, lens=?, focal=?, aperture=?, shutter=?, iso=?, ev=?,
-                            width=?, height=?, updated_at=?
+                            width=?, height=?, cached_edge=?, file_sig=?, updated_at=?
                         WHERE path=?
                         """,
                         (
@@ -746,6 +981,7 @@ class ScanManager:
                             m.get("camera", ""), m.get("lens", ""), float(m.get("focal") or 0.0),
                             m.get("aperture", ""), m.get("shutter", ""), int(m.get("iso") or 0),
                             m.get("ev", ""), int(r["width"] or 0), int(r["height"] or 0),
+                            int(r.get("cached_edge") or 0), str(r.get("file_sig") or ""),
                             ts, full,
                         ),
                     )

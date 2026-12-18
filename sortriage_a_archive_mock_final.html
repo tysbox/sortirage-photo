@@ -1,0 +1,2659 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>SORTRIAGE // A-ARCHIVE 予備保管・仕分けワークスペース (Final)</title>
+<style>
+  :root {
+    --bg-void: #24201d;          /* Darkroom Telemetry: brownish charcoal gray */
+    --bg-topbar: #2b2622;
+    --bg-subbar: #27221e;
+    --bg-panel: #2e2925;
+    --bg-dock: #292420;
+    --bg-card: #342e29;
+    --bg-card-top: #2c2723;      /* Text attribute header above thumbnail */
+    --bg-card-hover: #403832;
+    --bg-input: #1b1714;
+    --bg-stage-well: #191613;
+
+    --border-hair: rgba(244, 236, 226, 0.11);
+    --border-strong: rgba(244, 236, 226, 0.22);
+
+    --text-main: #f4efe8;
+    --text-sub: #c8bfb4;
+    --text-dim: #968b7f;
+
+    --accent-gold: #e0b35e;
+    --accent-gold-dim: rgba(224, 179, 94, 0.18);
+    --accent-cyan: #67c9f2;
+    --accent-cyan-dim: rgba(103, 201, 242, 0.16);
+    --accent-emerald: #4dd8a4;
+    --accent-emerald-dim: rgba(77, 216, 164, 0.16);
+    --accent-violet: #c5a3f5;
+    --accent-violet-dim: rgba(197, 163, 245, 0.16);
+    --accent-amber: #f5ab35;
+    --accent-amber-dim: rgba(245, 171, 53, 0.20);
+
+    --tier-a: #adb5c2;
+    --tier-b: #67c9f2;
+    --tier-c: #e0b35e;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Uniform S-size cards on desktop (NO M/L/XL switcher) */
+    --card-min: 148px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg-void);
+    color: var(--text-main);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(244, 236, 226, 0.22); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(244, 236, 226, 0.38); }
+
+  /* Full-wide 3-band layout: Top Toolbar + Scroll Grid + Always-Visible Action Dock */
+  .app-shell {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* =========================================================
+     1. TOP TOOLBAR (Search / Format / Date / Free-Text Filters / Drive & B Drop Row)
+     ========================================================= */
+  .toolbar {
+    background: var(--bg-topbar);
+    border-bottom: 1px solid var(--border-strong);
+    flex-shrink: 0;
+    z-index: 40;
+  }
+  .tb-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    flex-wrap: wrap;
+  }
+  .tb-row-1 { border-bottom: 1px solid var(--border-hair); }
+  .tb-row-2 { background: var(--bg-subbar); border-bottom: 1px solid var(--border-hair); }
+
+  /* Row 3 wraps cleanly on desktop so NO A-drive or B-target button is ever hidden/clipped */
+  .tb-row-drives {
+    background: #211c19;
+    padding: 6px 10px;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .bar-zone {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .bar-zone-b {
+    padding: 3px 6px;
+    border-radius: 6px;
+    background: rgba(103, 201, 242, 0.08);
+    border: 1px solid rgba(103, 201, 242, 0.30);
+  }
+  .zone-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--border-strong);
+    flex-shrink: 0;
+  }
+
+  .back-btn {
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    color: var(--text-sub);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .back-btn:hover { border-color: var(--accent-gold); color: var(--accent-gold); }
+  .back-sent-pill {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--accent-amber-dim);
+    border: 1px solid rgba(245, 171, 53, 0.6);
+    color: var(--accent-amber);
+    display: none;
+  }
+  .back-sent-pill.show { display: inline-block; }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+  .brand .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tier-a); }
+  .brand .sub-badge {
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(173, 181, 194, 0.16);
+    border: 1px solid rgba(173, 181, 194, 0.35);
+    color: var(--text-sub);
+    font-weight: 600;
+  }
+
+  .count-stat {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-sub);
+    white-space: nowrap;
+  }
+  .count-stat strong { color: var(--accent-gold); }
+
+  .tb-input {
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    border-radius: 5px;
+    padding: 3px 7px;
+    font-size: 11px;
+    outline: none;
+    color-scheme: dark;
+  }
+  .tb-input::placeholder { color: var(--text-dim); }
+  .tb-input:focus { border-color: var(--accent-gold); }
+  .tb-input.active { border-color: var(--accent-gold); color: var(--accent-gold); }
+
+  .search-all-wrap {
+    position: relative;
+    flex: 1 1 150px;
+    min-width: 125px;
+    max-width: 230px;
+  }
+  .search-all-wrap input { width: 100%; padding-right: 22px; }
+  .search-x {
+    position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 13px;
+  }
+  .search-x:hover { color: var(--text-main); }
+
+  .date-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--text-dim);
+    font-size: 10px;
+  }
+  .date-pair input[type="date"] {
+    width: 112px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 2.5px 4px;
+  }
+
+  /* Pure free-text filter fields (NO presets) */
+  .free-filter-field {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    overflow: hidden;
+    flex: 1 1 120px;
+    min-width: 105px;
+    max-width: 190px;
+  }
+  .free-filter-field:focus-within { border-color: var(--accent-gold); }
+  .free-filter-field.has-val { border-color: var(--accent-gold); }
+  .ff-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 3.5px 5.5px;
+    white-space: nowrap;
+    border-right: 1px solid var(--border-hair);
+    user-select: none;
+  }
+  .ff-tag.place { color: #9adbf7; background: rgba(103, 201, 242, 0.13); }
+  .ff-tag.theme { color: #ecd08f; background: rgba(224, 179, 94, 0.15); }
+  .ff-tag.subject { color: #8ce5c3; background: rgba(77, 216, 164, 0.13); }
+  .ff-tag.other { color: #d5bef8; background: rgba(197, 163, 245, 0.14); }
+  .free-filter-field input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    font-size: 11px;
+    padding: 3.5px 6px;
+    outline: none;
+  }
+  .free-filter-field input::placeholder { color: var(--text-dim); font-size: 10px; }
+
+  .tb-spacer { flex: 1; min-width: 2px; }
+
+  .tb-btn {
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    color: var(--text-sub);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .tb-btn:hover { border-color: var(--accent-gold); color: var(--text-main); }
+  .tb-btn.active {
+    background: var(--accent-gold-dim);
+    border-color: var(--accent-gold);
+    color: var(--accent-gold);
+  }
+
+  .mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    border: 1px solid rgba(77, 216, 164, 0.42);
+    background: var(--accent-emerald-dim);
+    color: var(--accent-emerald);
+    white-space: nowrap;
+  }
+  body.viewer-only .mode-pill {
+    border-color: rgba(245, 171, 53, 0.55);
+    background: var(--accent-amber-dim);
+    color: var(--accent-amber);
+  }
+
+  /* A-drive view tabs + B promotion drop-targets */
+  .drv-label {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .drv-label.b-lbl {
+    color: var(--tier-b);
+    font-weight: 700;
+  }
+
+  .dest-tab {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hair);
+    color: var(--text-sub);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    transition: border-color 0.12s, background 0.12s, transform 0.12s;
+  }
+  .dest-tab:hover { border-color: var(--border-strong); color: var(--text-main); }
+  .dest-tab.active {
+    background: #3d352e;
+    border-color: var(--text-main);
+    color: var(--text-main);
+    font-weight: 700;
+  }
+  .dest-tab.drag-over {
+    border: 1.5px dashed var(--accent-emerald) !important;
+    background: var(--accent-emerald-dim) !important;
+    color: var(--accent-emerald) !important;
+    transform: scale(1.05);
+  }
+  .dest-cnt {
+    font-size: 9.5px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.34);
+    color: var(--text-main);
+  }
+
+  /* B drop/send buttons: visually distinct dashed cyan (NEVER switches view to B!) */
+  .b-drop-btn {
+    background: var(--accent-cyan-dim);
+    border: 1px dashed rgba(103, 201, 242, 0.68);
+    color: #b7e8fb;
+    border-radius: 5px;
+    padding: 3px 9px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    transition: all 0.12s;
+  }
+  .b-drop-btn:hover:not(:disabled) {
+    background: rgba(103, 201, 242, 0.28);
+    border-style: solid;
+    border-color: var(--tier-b);
+    color: #eefaff;
+  }
+  .b-drop-btn.is-idle {
+    opacity: 0.58;
+  }
+  .b-drop-btn.drag-over {
+    border: 2px solid var(--accent-emerald) !important;
+    background: var(--accent-emerald-dim) !important;
+    color: var(--accent-emerald) !important;
+    transform: scale(1.06);
+  }
+  .b-drop-btn .b-sent-mini {
+    font-size: 9px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--accent-gold);
+    display: none;
+  }
+  .b-drop-btn .b-sent-mini.show { display: inline-block; }
+
+  /* =========================================================
+     2. UNIFORM S-SIZE CANDIDATE INDEX GRID (TEXT ABOVE IMAGE)
+     ========================================================= */
+  .grid-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px 14px;
+    min-height: 0;
+  }
+
+  .index-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
+    gap: 6px;
+  }
+
+  .empty-state {
+    grid-column: 1 / -1;
+    padding: 46px 16px;
+    text-align: center;
+    color: var(--text-dim);
+    border: 1px dashed var(--border-strong);
+    border-radius: 8px;
+  }
+
+  .idx-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hair);
+    border-radius: 5px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.1s ease, background 0.1s ease, opacity 0.1s ease;
+  }
+  .idx-card:hover { border-color: var(--border-strong); background: var(--bg-card-hover); }
+  .idx-card.focused { border-color: rgba(224, 179, 94, 0.78); box-shadow: 0 0 0 1px rgba(224, 179, 94, 0.5); }
+  .idx-card.selected {
+    border-color: var(--accent-gold);
+    box-shadow: 0 0 0 1.5px var(--accent-gold);
+    background: #3f352a;
+  }
+  .idx-card.dragging { opacity: 0.45; }
+
+  /* TEXT ATTRIBUTES ABOVE THUMBNAIL */
+  .card-attr-top {
+    background: var(--bg-card-top);
+    border-bottom: 1px solid var(--border-hair);
+    padding: 4px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2.5px;
+  }
+  .idx-card.selected .card-attr-top { background: #3b3126; }
+
+  .attr-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+    min-height: 15px;
+  }
+  .attr-head-left { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+
+  .sel-box {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid rgba(244, 236, 226, 0.36);
+    background: var(--bg-input);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .sel-box::after {
+    content: "";
+    width: 7px; height: 4px;
+    border-left: 1.8px solid #1b1714;
+    border-bottom: 1.8px solid #1b1714;
+    transform: rotate(-45deg) translateY(-1px);
+    opacity: 0;
+  }
+  .idx-card.selected .sel-box { background: var(--accent-gold); border-color: var(--accent-gold); }
+  .idx-card.selected .sel-box::after { opacity: 1; }
+
+  .fmt-pill {
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    padding: 0.5px 3.5px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-main);
+    line-height: 1.3;
+  }
+  .fmt-pill.dng { color: var(--accent-cyan); background: var(--accent-cyan-dim); }
+  .fmt-pill.tiff { color: var(--accent-emerald); background: var(--accent-emerald-dim); }
+  .fmt-pill.png { color: var(--accent-gold); background: var(--accent-gold-dim); }
+
+  .untagged-flag {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--accent-amber);
+    background: var(--accent-amber-dim);
+    border-radius: 2px;
+    padding: 0 3px;
+    flex-shrink: 0;
+  }
+  .date-mono {
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    color: var(--text-sub);
+    white-space: nowrap;
+    letter-spacing: -0.02em;
+  }
+
+  .tag-rows-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5px;
+    font-size: 9.5px;
+    line-height: 1.28;
+  }
+  .tag-line {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    height: 13px;
+  }
+  .tag-key {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    width: 13px;
+    height: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .tag-key.place { color: #9adbf7; background: rgba(103, 201, 242, 0.16); }
+  .tag-key.theme { color: #ecd08f; background: rgba(224, 179, 94, 0.18); }
+  .tag-key.subject { color: #8ce5c3; background: rgba(77, 216, 164, 0.16); }
+  .tag-key.other { color: #d5bef8; background: rgba(197, 163, 245, 0.16); }
+  .tag-val {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-main);
+    font-weight: 500;
+  }
+  .tag-val.empty { color: rgba(151, 141, 130, 0.42); font-weight: 400; }
+
+  /* Card thumbnail below text attributes */
+  .card-thumb-box {
+    position: relative;
+    aspect-ratio: 3 / 2;
+    width: 100%;
+    background: var(--bg-stage-well);
+    overflow: hidden;
+  }
+  .card-thumb-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+  }
+  .card-res-corner {
+    position: absolute;
+    top: 3px; right: 3px;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    padding: 0.5px 4px;
+    border-radius: 3px;
+    background: rgba(20, 17, 14, 0.85);
+    color: var(--tier-a);
+    border: 1px solid rgba(173, 181, 194, 0.35);
+    pointer-events: none;
+  }
+
+  /* Per-card quick copy / paste buttons */
+  .card-quick-acts {
+    position: absolute;
+    bottom: 3px; right: 3px;
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .idx-card:hover .card-quick-acts,
+  .idx-card.focused .card-quick-acts {
+    opacity: 1;
+  }
+  .cq-btn {
+    background: rgba(22, 18, 15, 0.88);
+    border: 1px solid rgba(244, 236, 226, 0.32);
+    color: var(--text-main);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    padding: 1.5px 4.5px;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .cq-btn:hover { border-color: var(--accent-gold); color: var(--accent-gold); }
+  .cq-btn.paste-ready { border-color: var(--accent-cyan); color: var(--accent-cyan); }
+
+  .thumb-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2px 5px;
+    background: #221e1b;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    color: var(--text-dim);
+    gap: 4px;
+  }
+  .thumb-foot .fn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb-foot .drv { flex-shrink: 0; color: var(--text-sub); }
+
+  /* =========================================================
+     3. ALWAYS-VISIBLE BOTTOM ACTION DOCK
+     ========================================================= */
+  .action-dock {
+    flex-shrink: 0;
+    background: var(--bg-dock);
+    border-top: 1.5px solid rgba(224, 179, 94, 0.52);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.42);
+    padding: 7px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 45;
+  }
+  .dock-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .dock-row-1 {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-hair);
+  }
+  .sel-badge {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent-gold);
+    background: var(--accent-gold-dim);
+    border: 1px solid rgba(224, 179, 94, 0.48);
+    padding: 3px 8px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+
+  .edit-field {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    overflow: hidden;
+    flex: 1 1 135px;
+    min-width: 112px;
+    max-width: 210px;
+  }
+  .edit-field:focus-within { border-color: var(--accent-gold); }
+  .edit-field input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    font-size: 11.5px;
+    padding: 4px 6px;
+    outline: none;
+  }
+  .edit-field input::placeholder { color: var(--text-dim); font-size: 10.5px; }
+  .edit-clear-mini {
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--border-hair);
+    color: var(--text-dim);
+    padding: 3.5px 6px;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .edit-clear-mini:hover { color: var(--accent-amber); background: var(--accent-amber-dim); }
+  .edit-clear-mini.armed { color: #1b1714; background: var(--accent-amber); font-weight: 700; }
+
+  .dock-btn {
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dock-btn:hover:not(:disabled) { border-color: var(--accent-gold); color: var(--accent-gold); }
+  .dock-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+  .dock-btn.gold { background: var(--accent-gold); border-color: var(--accent-gold); color: #1b1714; font-weight: 700; }
+  .dock-btn.gold:hover:not(:disabled) { filter: brightness(1.08); color: #1b1714; }
+  .dock-btn.cyan { background: var(--accent-cyan-dim); border-color: rgba(103, 201, 242, 0.58); color: var(--accent-cyan); font-weight: 700; }
+  .dock-btn.cyan:hover:not(:disabled) { background: rgba(103, 201, 242, 0.28); color: #e4f7fe; }
+  .dock-btn.undo { background: var(--accent-amber-dim); border-color: rgba(245, 171, 53, 0.55); color: var(--accent-amber); }
+
+  .dock-group-label {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .dock-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--border-strong);
+    margin: 0 2px;
+  }
+
+  .move-cluster {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .copied-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--bg-input);
+    border: 1px dashed var(--border-strong);
+    font-size: 10px;
+    color: var(--text-dim);
+    min-height: 24px;
+    flex-wrap: wrap;
+  }
+  .copied-box.has-data {
+    border-style: solid;
+    border-color: rgba(224, 179, 94, 0.45);
+    color: var(--text-main);
+  }
+  .ltag { padding: 1px 5px; border-radius: 3px; font-weight: 500; font-size: 10px; }
+  .ltag.place { background: rgba(103, 201, 242, 0.16); color: #a7e1f9; }
+  .ltag.theme { background: rgba(224, 179, 94, 0.18); color: #f0d79a; }
+  .ltag.subject { background: rgba(77, 216, 164, 0.16); color: #96ecd0; }
+  .ltag.other { background: rgba(197, 163, 245, 0.16); color: #dcc9fb; }
+  .ltag.legacy { background: var(--accent-amber-dim); color: #ffd486; border: 1px solid rgba(245, 171, 53, 0.42); font-family: var(--font-mono); font-size: 9px; }
+
+  .dock-spacer { flex: 1; min-width: 2px; }
+  .dock-collapse-btn {
+    display: none;
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    color: var(--text-sub);
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 10px;
+    cursor: pointer;
+  }
+
+  /* =========================================================
+     4. HOVER 4× MAGNIFICATION POPOVER (L-SIZE)
+     ========================================================= */
+  .hover-loupe {
+    position: fixed;
+    top: 0; left: 0;
+    z-index: 90;
+    pointer-events: none;
+    background: #231e1b;
+    border: 1.5px solid var(--accent-gold);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8);
+    display: none;
+  }
+  .hover-loupe.visible { display: block; }
+  .loupe-header {
+    padding: 6px 9px;
+    background: #2b2520;
+    border-bottom: 1px solid var(--border-hair);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .loupe-title-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+  }
+  .loupe-fn { color: var(--accent-gold); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .loupe-date { color: var(--text-sub); flex-shrink: 0; }
+  .loupe-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .loupe-img-wrap { position: relative; aspect-ratio: 3 / 2; width: 100%; background: #141210; }
+  .loupe-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .loupe-scale-badge {
+    position: absolute;
+    bottom: 6px; right: 6px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(20, 17, 14, 0.86);
+    border: 1px solid rgba(224, 179, 94, 0.48);
+    color: var(--accent-gold);
+  }
+  .loupe-exif {
+    padding: 5px 9px;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--accent-cyan);
+    background: #1e1a17;
+    border-top: 1px solid var(--border-hair);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* =========================================================
+     5. LIGHTBOX, MAIN-SCREEN(/) HANDOFF SIMULATION & HELP MODAL
+     ========================================================= */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(18, 15, 13, 0.96);
+    z-index: 110;
+    display: none;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 12px 16px;
+  }
+  .lightbox.open { display: flex; }
+  .lb-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 11.5px; }
+  .lb-stage { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; overflow: auto; margin: 10px 0; }
+  .lb-frame { position: relative; display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
+  .lb-frame img { max-width: 100%; max-height: calc(100vh - 170px); border-radius: 5px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72); }
+  .lb-frame img.soft-300 { filter: blur(0.8px); }
+  .lb-badge {
+    position: absolute; top: 8px; left: 8px;
+    font-family: var(--font-mono); font-size: 10px;
+    padding: 3px 7px; border-radius: 4px;
+    background: rgba(20, 17, 14, 0.86);
+    border: 1px solid rgba(173, 181, 194, 0.45);
+  }
+  .lb-badge.full { border-color: var(--accent-emerald); color: var(--accent-emerald); }
+  .lb-nav {
+    position: fixed; top: 50%; transform: translateY(-50%);
+    background: rgba(43, 38, 34, 0.9); border: 1px solid var(--border-strong);
+    color: var(--text-main); width: 38px; height: 38px; border-radius: 50%;
+    font-size: 15px; cursor: pointer; z-index: 115;
+  }
+  .lb-nav.prev { left: 14px; }
+  .lb-nav.next { right: 14px; }
+  .lb-bottom {
+    background: var(--bg-panel); border: 1px solid var(--border-hair); border-radius: 7px;
+    padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(14, 11, 9, 0.82);
+    z-index: 130; display: none; align-items: center; justify-content: center; padding: 14px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 9px;
+    max-width: 620px; width: 100%; max-height: 86vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-card.wide { max-width: 920px; }
+  .modal-head {
+    padding: 11px 14px; background: var(--bg-topbar); border-bottom: 1px solid var(--border-hair);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .modal-body { padding: 12px 14px; overflow-y: auto; font-size: 11.5px; }
+
+  /* Simulated / (B & C only) preview cards inside Handoff Modal */
+  .sim-toolbar {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding: 8px 10px; background: var(--bg-subbar); border-bottom: 1px solid var(--border-hair);
+  }
+  .sim-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 8px;
+  }
+  .sim-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hair);
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    cursor: pointer;
+  }
+  .sim-card.from-a {
+    border-left: 3.5px solid var(--accent-amber);
+    border-color: rgba(245, 171, 53, 0.55);
+    border-left-color: var(--accent-amber);
+    background: #3d3124;
+  }
+  .sim-card.selected {
+    box-shadow: 0 0 0 1.5px var(--accent-gold);
+  }
+  .sim-card img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; }
+  .sim-card-body { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+  .sim-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 9.5px; }
+  .from-a-badge {
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 700;
+    padding: 1px 4px; border-radius: 3px;
+    background: var(--accent-amber); color: #1b1714;
+  }
+  .tier-badge {
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 700;
+    padding: 1px 4px; border-radius: 3px;
+  }
+  .tier-badge.B { background: var(--accent-cyan-dim); color: var(--tier-b); }
+  .tier-badge.C { background: var(--accent-gold-dim); color: var(--tier-c); }
+
+  .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 7px; }
+  .sc-row { display: flex; justify-content: space-between; align-items: center; background: var(--bg-card); padding: 5px 8px; border-radius: 4px; font-size: 11px; }
+  .help-note {
+    margin-top: 12px;
+    padding: 9px 11px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-hair);
+    border-radius: 6px;
+    color: var(--text-sub);
+    line-height: 1.65;
+  }
+  .help-note code { color: var(--accent-gold); font-family: var(--font-mono); font-size: 10.5px; }
+  kbd { font-family: var(--font-mono); font-size: 10px; background: var(--bg-input); border: 1px solid var(--border-strong); padding: 1px 5px; border-radius: 3px; color: var(--accent-gold); }
+
+  .toast {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-14px);
+    background: #1f1b18;
+    border: 1px solid var(--accent-emerald);
+    color: var(--text-main);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 7px 14px;
+    border-radius: 7px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.18s ease;
+    z-index: 200;
+    max-width: min(740px, calc(100vw - 24px));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  body.viewer-only .edit-only { display: none !important; }
+  body.viewer-only .sel-box { display: none !important; }
+  body.viewer-only .card-quick-acts { display: none !important; }
+  body.viewer-only .bar-zone-b { display: none !important; }
+
+  /* =========================================================
+     6. MOBILE: SMALLER 4-COLUMN TILES + ALWAYS-VISIBLE B PROMOTE
+     ========================================================= */
+  @media (max-width: 768px) {
+    .tb-row { padding: 4px 6px; gap: 4px; }
+    .tb-row-drives { padding: 4px 6px; gap: 5px; }
+    .zone-sep { display: none; }
+    .date-pair { width: 100%; }
+    .date-pair input[type="date"] { flex: 1; width: auto; }
+    .free-filter-field { flex: 1 1 46%; min-width: 0; max-width: none; }
+    .grid-scroll { padding: 5px 4px 10px; }
+
+    .index-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .card-attr-top { padding: 3px 3px 2px; gap: 1.5px; }
+    .sel-box { width: 12px; height: 12px; }
+    .fmt-pill { font-size: 7px; padding: 0 2px; }
+    .untagged-flag { font-size: 7px; padding: 0 2px; }
+    .date-mono { display: none; }
+    .mobile-short-date { display: inline; font-family: var(--font-mono); font-size: 7px; color: var(--text-sub); }
+    .tag-rows-grid { gap: 1px; font-size: 7.5px; }
+    .tag-line { height: 10.5px; gap: 2px; }
+    .tag-key { width: 10px; height: 10px; font-size: 6.5px; }
+    .tag-line.hide-mobile { display: none; }
+    .thumb-foot { display: none; }
+    .card-quick-acts { display: none; }
+
+    .action-dock { padding: 5px 7px 6px; max-height: 44vh; overflow-y: auto; }
+    .action-dock.mobile-collapsed .dock-body { display: none; }
+    .dock-collapse-btn { display: inline-flex; }
+    .dock-sep { display: none; }
+    .edit-field { flex: 1 1 45%; min-width: 0; max-width: none; }
+    .hover-loupe { display: none !important; }
+  }
+  @media (min-width: 769px) {
+    .mobile-short-date { display: none; }
+  }
+  @media (max-width: 360px) {
+    .index-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- 1. COMPACT TOP TOOLBAR -->
+  <header class="toolbar">
+    <div class="tb-row tb-row-1">
+      <button type="button" class="back-btn" id="backMainBtn" title="メイン画面（/ : B・Cのみ表示）での受け取り確認シミュレーションを開く">
+        <span>← メイン(B/C)</span>
+        <span class="back-sent-pill" id="sentCountPill">B送信済 0</span>
+      </button>
+      <div class="brand">
+        <span class="dot"></span>
+        <span>A-ARCHIVE</span>
+        <span class="sub-badge">A一覧のみ · 300px · S固定 / ホバー4倍</span>
+      </div>
+      <span class="count-stat" id="countStat">表示 <strong>0</strong> / 0</span>
+
+      <div class="search-all-wrap">
+        <input type="text" id="qInput" class="tb-input" placeholder="全項目検索 [/]" />
+        <button type="button" class="search-x" id="clearQBtn" title="クリア">×</button>
+      </div>
+
+      <select id="formatFilter" class="tb-input" title="フォーマット">
+        <option value="">形式: 全て</option>
+        <option value="CR3">CR3</option>
+        <option value="DNG">DNG</option>
+        <option value="CR2">CR2</option>
+        <option value="TIFF">TIFF</option>
+        <option value="PNG">PNG</option>
+        <option value="JPG">JPG</option>
+        <option value="WEBP">WEBP</option>
+      </select>
+
+      <div class="date-pair" title="撮影日範囲">
+        <input type="date" id="dateFrom" class="tb-input" />
+        <span>〜</span>
+        <input type="date" id="dateTo" class="tb-input" />
+      </div>
+
+      <select id="sortSelect" class="tb-input" title="並び替え">
+        <option value="date_desc">並替: 日時 新→旧</option>
+        <option value="date_asc">並替: 日時 旧→新</option>
+        <option value="ext_asc">並替: 形式順</option>
+        <option value="place_asc">並替: 場所順</option>
+        <option value="theme_asc">並替: テーマ順</option>
+        <option value="subject_asc">並替: 被写体順</option>
+        <option value="other_asc">並替: その他順</option>
+        <option value="drive_asc">並替: Aドライブ順</option>
+        <option value="name_asc">並替: ファイル名順</option>
+      </select>
+
+      <div class="tb-spacer"></div>
+      <button type="button" class="mode-pill" id="modeBtn"><span>●</span><span id="modeLabel">EDIT</span></button>
+      <button type="button" class="tb-btn" id="helpBtn" title="操作ガイド (?)">?</button>
+    </div>
+
+    <!-- Row 2: Pure Free-Text Tag Filters (NO PRESETS) -->
+    <div class="tb-row tb-row-2">
+      <div class="free-filter-field" id="ffPlaceWrap">
+        <span class="ff-tag place">場所</span>
+        <input type="text" id="fPlace" placeholder="自由入力で絞込..." />
+      </div>
+      <div class="free-filter-field" id="ffThemeWrap">
+        <span class="ff-tag theme">テーマ</span>
+        <input type="text" id="fTheme" placeholder="自由入力で絞込..." />
+      </div>
+      <div class="free-filter-field" id="ffSubjectWrap">
+        <span class="ff-tag subject">被写体</span>
+        <input type="text" id="fSubject" placeholder="自由入力で絞込..." />
+      </div>
+      <div class="free-filter-field" id="ffOtherWrap">
+        <span class="ff-tag other">その他</span>
+        <input type="text" id="fOther" placeholder="自由入力で絞込..." />
+      </div>
+
+      <button type="button" class="tb-btn" id="untaggedBtn">未タグのみ</button>
+      <button type="button" class="tb-btn edit-only" id="selectAllBtn">表示全選択</button>
+      <button type="button" class="tb-btn" id="resetFilterBtn">条件クリア</button>
+      <div class="tb-spacer"></div>
+      <button type="button" class="tb-btn edit-only" id="resetDemoBtn" title="デモ初期状態に戻す">↺ 初期化</button>
+    </div>
+
+    <!-- Row 3: LEFT = A-only view/move tabs  |  RIGHT = Always-visible B Promotion Drop/Click Targets -->
+    <div class="tb-row tb-row-drives" id="driveTabsRow"></div>
+  </header>
+
+  <!-- 2. UNIFORM S-SIZE CANDIDATE INDEX GRID (TEXT ABOVE THUMB, A ONLY) -->
+  <main class="grid-scroll" id="gridScroll">
+    <div class="index-grid" id="indexGrid"></div>
+  </main>
+
+  <!-- 3. ALWAYS-VISIBLE BOTTOM WORKSPACE DOCK -->
+  <footer class="action-dock edit-only" id="actionDock">
+    <div class="dock-row dock-row-1">
+      <span class="sel-badge" id="selBadge">選択 1枚</span>
+      <button type="button" class="dock-btn" id="clearSelBtn">選択解除</button>
+      <button type="button" class="dock-btn" id="loadFocusedBtn" title="選択中写真の現在の4項目を入力欄へ読込">← 現タグ読込</button>
+      <button type="button" class="dock-collapse-btn" id="dockCollapseBtn">タグ欄 ▾</button>
+
+      <div class="dock-sep"></div>
+
+      <div class="dock-body" style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; flex:1; min-width:0;">
+        <div class="edit-field" title="自由入力（内部では #A/場所/ へ隔離保存）。空欄は既存値を維持、消去は右端の『消』">
+          <span class="ff-tag place">場</span>
+          <input type="text" id="inPlace" placeholder="場所 (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inPlace" title="空欄へ消去指定">消</button>
+        </div>
+        <div class="edit-field" title="自由入力（内部では #A/テーマ/ へ隔離保存）">
+          <span class="ff-tag theme">テ</span>
+          <input type="text" id="inTheme" placeholder="テーマ (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inTheme" title="空欄へ消去指定">消</button>
+        </div>
+        <div class="edit-field" title="自由入力（内部では #A/被写体/ へ隔離保存）">
+          <span class="ff-tag subject">被</span>
+          <input type="text" id="inSubject" placeholder="被写体 (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inSubject" title="空欄へ消去指定">消</button>
+        </div>
+        <div class="edit-field" title="自由入力（内部では #A/その他/ へ隔離保存）">
+          <span class="ff-tag other">他</span>
+          <input type="text" id="inOther" placeholder="その他 (自由入力)" />
+          <button type="button" class="edit-clear-mini" data-clear="inOther" title="空欄へ消去指定">消</button>
+        </div>
+        <button type="button" class="dock-btn gold" id="applyTagBtn">✓ タグ生成 / 一括適用</button>
+      </div>
+    </div>
+
+    <div class="dock-row">
+      <span class="dock-group-label">コピペ:</span>
+      <button type="button" class="dock-btn" id="copyBtn" title="フォーカス中写真の4項目タグをコピー [C]">📋 コピー [C]</button>
+      <button type="button" class="dock-btn" id="pasteMergeBtn" title="コピー元の入力がある項目だけ反映 [V]">追記 [V]</button>
+      <button type="button" class="dock-btn" id="pasteReplaceBtn" title="4項目すべてを完全置換 [Shift+V]">上書き [⇧V]</button>
+      <button type="button" class="dock-btn undo" id="undoBtn" disabled title="直前のタグ変更・コピペ・移動を元に戻す [⌘Z]">↩ 戻す [⌘Z]</button>
+
+      <div class="copied-box" id="copiedBox">コピー中: なし</div>
+
+      <div class="dock-spacer"></div>
+
+      <!-- A-internal drive move -->
+      <div class="move-cluster" title="Aカテゴリ内の別ドライブへ移動（300px維持・上部AタブへD&Dでも可）">
+        <span class="dock-group-label">A内移動:</span>
+        <select id="moveDriveSelect" class="tb-input" style="font-size:10.5px;">
+          <option value="Drive1_A">Drive1_A</option>
+          <option value="Drive2_A" selected>Drive2_A</option>
+          <option value="Drive3_A">Drive3_A</option>
+        </select>
+        <button type="button" class="dock-btn" id="moveDriveBtn">移動</button>
+      </div>
+
+      <div class="dock-sep"></div>
+
+      <!-- ALWAYS-VISIBLE direct 1-click B promotion buttons (NO hidden dropdown!) -->
+      <div class="move-cluster" id="dockBPromoteCluster" title="AからBへ一方通行で昇格送信（#A/タグ保持・migrated_from='A'・A画面から除外）">
+        <span class="dock-group-label" style="color:var(--tier-b); font-weight:700;">Bへ昇格:</span>
+      </div>
+    </div>
+  </footer>
+
+</div>
+
+<!-- 4. HOVER 4× MAGNIFICATION POPOVER (L-SIZE) -->
+<div class="hover-loupe" id="hoverLoupe">
+  <div class="loupe-header">
+    <div class="loupe-title-row">
+      <span class="loupe-fn" id="loupeFn">-</span>
+      <span class="loupe-date" id="loupeDate">-</span>
+    </div>
+    <div class="loupe-tags" id="loupeTags"></div>
+  </div>
+  <div class="loupe-img-wrap">
+    <img id="loupeImg" src="" alt="" />
+    <span class="loupe-scale-badge">4× 拡大 (L相当) · A·300px</span>
+  </div>
+  <div class="loupe-exif" id="loupeExif">-</div>
+</div>
+
+<!-- 5. LIGHTBOX (100% FULL-RES CHECK & ONE-WAY A→B PROMOTION) -->
+<div class="lightbox" id="lightbox">
+  <div class="lb-top">
+    <div style="display:flex; gap:8px; align-items:center; min-width:0;">
+      <span id="lbCounter">1/30</span>
+      <strong id="lbTitle" style="color:var(--accent-gold); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">-</strong>
+    </div>
+    <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+      <button type="button" class="tb-btn" id="lbFullBtn" style="color:var(--accent-cyan); border-color:rgba(103,201,242,0.4);">🔍 100% 原寸確認</button>
+      <button type="button" class="tb-btn" id="lbFinderBtn">📂 Finder表示</button>
+      <select id="lbPromoteBSelect" class="tb-input edit-only" style="font-size:10.5px; border-color:rgba(103,201,242,0.55);"></select>
+      <button type="button" class="dock-btn cyan edit-only" id="lbPromoteBBtn">Bへ昇格 ↗</button>
+      <button type="button" class="tb-btn" id="lbCloseBtn">閉じる [ESC]</button>
+    </div>
+  </div>
+  <div class="lb-stage">
+    <button type="button" class="lb-nav prev" id="lbPrevBtn">◀</button>
+    <div class="lb-frame">
+      <img id="lbImg" src="" alt="" />
+      <span class="lb-badge" id="lbBadge">A·300px キャッシュ（ピント確認は「100% 原寸確認」）</span>
+    </div>
+    <button type="button" class="lb-nav next" id="lbNextBtn">▶</button>
+  </div>
+  <div class="lb-bottom">
+    <div id="lbExif" style="font-family:var(--font-mono); font-size:10.5px; color:var(--accent-cyan);">-</div>
+    <div id="lbTags" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+  </div>
+</div>
+
+<!-- 6. SIMULATED MAIN SCREEN (/) HANDOFF PREVIEW (B & C ONLY, A→B COLORED CARDS) -->
+<div class="modal-backdrop" id="mainSimModal">
+  <div class="modal-card wide">
+    <div class="modal-head">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <strong style="font-family:var(--font-mono); color:var(--accent-gold);">メイン画面（/ : B・Cのみ表示）シミュレーション</strong>
+        <span style="font-size:10.5px; color:var(--text-sub);">※ A→B 昇格後の「FROM A 色違いカード」「#A/旧タグ隔離」「移行組一括選択」「整理完了」の動作確認用</span>
+      </div>
+      <button type="button" class="tb-btn" id="closeMainSimBtn">A画面へ戻る ×</button>
+    </div>
+    <div class="sim-toolbar">
+      <button type="button" class="tb-btn active" id="simFilterAllBtn">B・Cすべて</button>
+      <button type="button" class="tb-btn" id="simFilterFromABtn" style="border-color:rgba(245,171,53,0.55); color:var(--accent-amber);">A→B移行組のみ (<span id="simFromACnt">0</span>)</button>
+      <button type="button" class="tb-btn" id="simSelectFromABtn">移行組を一括選択</button>
+      <div class="tb-spacer"></div>
+      <label style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; color:var(--text-sub); cursor:pointer;">
+        <input type="checkbox" id="simRemoveATagsChk" checked />
+        <span>不要な <code>#A/</code> 旧タグも削除</span>
+      </label>
+      <button type="button" class="dock-btn gold" id="simClearMigratedBtn" disabled>✓ 整理完了（通常色に戻す）</button>
+    </div>
+    <div class="modal-body" id="mainSimBody"></div>
+  </div>
+</div>
+
+<!-- 7. HELP MODAL -->
+<div class="modal-backdrop" id="helpModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong style="font-family:var(--font-mono); color:var(--accent-gold);">A-ARCHIVE 最終仕様ガイド</strong>
+      <button type="button" class="tb-btn" id="closeHelpBtn">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="sc-grid">
+        <div class="sc-row"><span>4倍拡大プレビュー</span><span>カードへホバー</span></div>
+        <div class="sc-row"><span>A内ドライブ移動</span><span>上部AタブへD&amp;D / 下部「A内移動」</span></div>
+        <div class="sc-row"><span>A→B 昇格移動</span><span>上部/下部の <code>↗ LocalMac_B</code> 等へD&amp;D or クリック</span></div>
+        <div class="sc-row"><span>範囲一括選択</span><span><kbd>Shift</kbd>+クリック</span></div>
+        <div class="sc-row"><span>個別追加・解除</span><span><kbd>⌘/Ctrl</kbd>+クリック</span></div>
+        <div class="sc-row"><span>表示中を全選択</span><span><kbd>⌘/Ctrl</kbd>+<kbd>A</kbd></span></div>
+        <div class="sc-row"><span>4項目タグコピー</span><span><kbd>C</kbd> / カード右下「C」</span></div>
+        <div class="sc-row"><span>スマート追記</span><span><kbd>V</kbd> / カード右下「貼」</span></div>
+        <div class="sc-row"><span>4項目完全上書き</span><span><kbd>Shift</kbd>+<kbd>V</kbd></span></div>
+        <div class="sc-row"><span>直前の操作を戻す</span><span><kbd>⌘/Ctrl</kbd>+<kbd>Z</kbd></span></div>
+        <div class="sc-row"><span>原寸ライトボックス</span><span><kbd>Space</kbd> / ﾀﾞﾌﾞﾙｸﾘｯｸ</span></div>
+        <div class="sc-row"><span>全項目検索へ移動</span><span><kbd>/</kbd></span></div>
+      </div>
+      <div class="help-note">
+        ・<strong>表示スコープ：</strong> この画面（<code>/archive</code>）の一覧・タブ表示・件数集計は <strong>A（300px）のみ</strong>。右側の <code>↗ LocalMac_B</code>・<code>↗ OtherDev_B</code>・<code>↗ Drive_B</code> は <strong>昇格移動専用の送信先</strong>（クリックしてもB一覧には切り替わらず、選択中のカットを即送信）。<strong>CはA画面に一切表示しません</strong>。<br>
+        ・<strong>タグ名前空間隔離：</strong> 自由入力の4項目はDBの <code>photo_tags</code> に <code>#A/場所/</code>・<code>#A/テーマ/</code>・<code>#A/被写体/</code>・<code>#A/その他/</code> として保存。<br>
+        ・<strong>A → B 昇格確認：</strong> 左上の <code>← メイン(B/C)</code> を押すと、送信した写真が <code>migrated_from='A'</code>（アンバー色違いカード＋<code>FROM A</code>バッジ＋<code>#A/</code>旧タグ保持）として届く様子と、「整理完了」操作をシミュレーション確認できます。
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   1. A-ONLY DRIVES & B-PROMOTION TARGETS (NO C IN A-ARCHIVE!)
+   ===================================================================== */
+var STORAGE_KEY = "sortriage_a_archive_final_v5";
+
+var A_DRIVES = [
+  { id: "Drive1_A", label: "Drive1_A" },
+  { id: "Drive2_A", label: "Drive2_A" },
+  { id: "Drive3_A", label: "Drive3_A" }
+];
+
+var B_TARGETS = [
+  { id: "LocalMac_B", label: "LocalMac_B" },
+  { id: "OtherDev_B", label: "OtherDev_B" },
+  { id: "Drive_B",    label: "Drive_B" }
+];
+
+/* Sample existing B/C photos ONLY for the simulated "/" handoff modal */
+var SAMPLE_MAIN_BC = [
+  { id: 901, filename: "B_sample_2101.CR3", tier: "B", drive: "LocalMac_B", migrated_from: "", tags: ["#季節/秋", "#場所/京都/東山"], aTags: [], scene: "autumn_arch", pal: ["#241612", "#753020", "#cc4c26", "#e8a845"] },
+  { id: 902, filename: "B_sample_2105.DNG", tier: "B", drive: "Drive_B",    migrated_from: "", tags: ["#季節/夏", "#技法系統/Ⅰ_写実純化"], aTags: [], scene: "bamboo",      pal: ["#15211b", "#2e4f3f", "#87a994", "#dae4dc"] },
+  { id: 903, filename: "C_master_0012.TIFF", tier: "C", drive: "Master_C",  migrated_from: "", tags: ["#季節/冬", "#場所/京都/龍安寺", "#技法系統/Ⅱ_陰翳深化"], aTags: [], scene: "karesansui",  pal: ["#211f1d", "#9a958b", "#d8d3c8", "#c9a45f"] },
+  { id: 904, filename: "C_master_0020.TIFF", tier: "C", drive: "Master_C",  migrated_from: "", tags: ["#季節/春", "#場所/京都/貴船"], aTags: [], scene: "stone_steps", pal: ["#14171a", "#303940", "#4d6755", "#e79f5e"] }
+];
+
+var INITIAL_PHOTOS = [
+  { id: 1,  filename: "4410.CR3",  full: "20261212_R6M2_4410.CR3",  ext: "CR3",  taken_at: "2026-12-12 07:18", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/2.0", sh: "1/500s", iso: 100, res: "6000×4000", scene: "karesansui",      pal: ["#211f1d", "#9a958b", "#d8d3c8", "#c9a45f"], place: "龍安寺",       theme: "陰翳",               subject: "砂紋と景石",   other: "早朝斜光" },
+  { id: 2,  filename: "4411.CR3",  full: "20261212_R6M2_4411.CR3",  ext: "CR3",  taken_at: "2026-12-12 07:19", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/2.8", sh: "1/250s", iso: 100, res: "6000×4000", scene: "karesansui",      pal: ["#1c1b19", "#8c877f", "#d2ccc0", "#bfa065"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 3,  filename: "4412.CR3",  full: "20261212_R6M2_4412.CR3",  ext: "CR3",  taken_at: "2026-12-12 07:20", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/4.0", sh: "1/160s", iso: 100, res: "6000×4000", scene: "karesansui",      pal: ["#242320", "#9c988f", "#dfdbd0", "#d4b473"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 4,  filename: "4413.CR3",  full: "20261212_R6M2_4413.CR3",  ext: "CR3",  taken_at: "2026-12-12 07:22", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/2.0", sh: "1/400s", iso: 100, res: "6000×4000", scene: "karesansui",      pal: ["#1f1d1b", "#928c81", "#d6d0c4", "#c8a35a"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 5,  filename: "3902.CR3",  full: "20261128_R6M2_3902.CR3",  ext: "CR3",  taken_at: "2026-11-28 09:42", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "RF 24-70 F2.8",  focal: 35, ap: "f/4.0", sh: "1/250s", iso: 200, res: "6000×4000", scene: "autumn_arch",     pal: ["#241612", "#753020", "#cc4c26", "#e8a845"], place: "南禅寺 水路閣", theme: "赤と黒の対比",       subject: "煉瓦アーチ",   other: "紅葉ピーク" },
+  { id: 6,  filename: "3904.CR3",  full: "20261128_R6M2_3904.CR3",  ext: "CR3",  taken_at: "2026-11-28 09:45", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "RF 24-70 F2.8",  focal: 50, ap: "f/2.8", sh: "1/400s", iso: 200, res: "6000×4000", scene: "autumn_arch",     pal: ["#201411", "#68291d", "#be4523", "#df9b3c"], place: "南禅寺 水路閣", theme: "逆光透過",           subject: "もみじ",       other: "" },
+  { id: 7,  filename: "1120.DNG",  full: "20261124_R8_1120.DNG",    ext: "DNG",  taken_at: "2026-11-24 16:38", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "RF 14-35 F4",    focal: 20, ap: "f/5.6", sh: "1/60s",  iso: 320, res: "6000×4000", scene: "interior_garden", pal: ["#12100e", "#2d2824", "#5d6f56", "#cba56b"], place: "桂離宮",       theme: "内と外の境界",       subject: "柱枠越しの庭", other: "三脚使用" },
+  { id: 8,  filename: "1124.DNG",  full: "20261124_R8_1124.DNG",    ext: "DNG",  taken_at: "2026-11-24 16:44", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "RF 14-35 F4",    focal: 24, ap: "f/8.0", sh: "1/30s",  iso: 400, res: "6000×4000", scene: "interior_garden", pal: ["#14110f", "#332c25", "#4c5c48", "#b99155"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 9,  filename: "3108.TIFF", full: "20261119_R6M2_3108.TIFF", ext: "TIFF", taken_at: "2026-11-19 17:12", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "RF 24-70 F2.8",  focal: 28, ap: "f/8.0", sh: "1/15s",  iso: 320, res: "6000×4000", scene: "pagoda_pond",     pal: ["#10141f", "#2c3954", "#9e5138", "#e8b474"], place: "東寺",         theme: "薄暮シルエット",     subject: "五重塔と水鏡", other: "16bit原本" },
+  { id: 10, filename: "2801.CR3",  full: "20261105_R6M2_2801.CR3",  ext: "CR3",  taken_at: "2026-11-05 14:18", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/1.4", sh: "1/800s", iso: 100, res: "6000×4000", scene: "autumn_arch",     pal: ["#1d140f", "#642f1c", "#c65022", "#f0b95d"], place: "高桐院",       theme: "木漏れ日",           subject: "楓参道",       other: "" },
+  { id: 11, filename: "0415.CR2",  full: "20261018_EOSM_0415.CR2",  ext: "CR2",  taken_at: "2026-10-18 06:28", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "EOS M", lens: "Takumar 55mm",   focal: 55, ap: "f/2.8", sh: "1/320s", iso: 200, res: "5184×3456", scene: "bamboo",          pal: ["#15211b", "#2e4f3f", "#87a994", "#dae4dc"], place: "嵯峨野",       theme: "朝霧と垂直線",       subject: "竹林",         other: "オールドレンズ" },
+  { id: 12, filename: "0416.CR2",  full: "20261018_EOSM_0416.CR2",  ext: "CR2",  taken_at: "2026-10-18 06:30", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "EOS M", lens: "Takumar 55mm",   focal: 55, ap: "f/4.0", sh: "1/200s", iso: 200, res: "5184×3456", scene: "bamboo",          pal: ["#121c17", "#284638", "#7ea18c", "#d3ded6"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 13, filename: "0901.JPG",  full: "20260914_R8_0901.JPG",    ext: "JPG",  taken_at: "2026-09-14 07:55", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "RF 24-70 F2.8",  focal: 42, ap: "f/5.6", sh: "1/250s", iso: 160, res: "6000×4000", scene: "moss_garden",     pal: ["#141c15", "#325236", "#64894d", "#c8d59b"], place: "大原 三千院",  theme: "湿潤と静寂",         subject: "杉木立と苔",   other: "" },
+  { id: 14, filename: "2041.CR3",  full: "20260622_R6M2_2041.CR3",  ext: "CR3",  taken_at: "2026-06-22 16:40", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 50mm F1.2L",  focal: 50, ap: "f/1.4", sh: "1/160s", iso: 800, res: "6000×4000", scene: "stone_steps",     pal: ["#14171a", "#303940", "#4d6755", "#e79f5e"], place: "貴船神社",     theme: "雨上がり物質感",     subject: "石段と灯籠",   other: "カーボン調候補" },
+  { id: 15, filename: "2045.CR3",  full: "20260622_R6M2_2045.CR3",  ext: "CR3",  taken_at: "2026-06-22 16:48", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 50mm F1.2L",  focal: 50, ap: "f/2.0", sh: "1/125s", iso: 800, res: "6000×4000", scene: "stone_steps",     pal: ["#121618", "#2d383e", "#465f50", "#dc8d4d"], place: "貴船神社",     theme: "雨上がり物質感",     subject: "濡れた石段",   other: "" },
+  { id: 16, filename: "0612.PNG",  full: "20260629_R8_0612.PNG",    ext: "PNG",  taken_at: "2026-06-29 14:05", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "EF 50mm F1.2L",  focal: 50, ap: "f/2.0", sh: "1/200s", iso: 400, res: "4000×2667", scene: "stone_steps",     pal: ["#141918", "#2c3f39", "#517061", "#a3bab0"], place: "宇治 琴坂",    theme: "梅雨の気配",         subject: "参道石畳",     other: "透過テスト" },
+  { id: 17, filename: "1550.WEBP", full: "20260511_R6M2_1550.WEBP", ext: "WEBP", taken_at: "2026-05-11 06:15", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "RF 24-70 F2.8",  focal: 35, ap: "f/4.0", sh: "1/160s", iso: 320, res: "2400×1600", scene: "bamboo",          pal: ["#112018", "#2c503c", "#8db099", "#dfe8e2"], place: "嵐山",         theme: "青の静寂",           subject: "竹幹",         other: "ブログ下書き用" },
+  { id: 18, filename: "0128.CR2",  full: "20260409_EOSM_0128.CR2",  ext: "CR2",  taken_at: "2026-04-09 08:05", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "EOS M", lens: "Takumar 55mm",   focal: 55, ap: "f/2.0", sh: "1/400s", iso: 100, res: "5184×3456", scene: "moss_garden",     pal: ["#182018", "#3a5a3a", "#7da05c", "#dde4b0"], place: "大原",         theme: "余白と光",           subject: "朝露の苔",     other: "" },
+  { id: 19, filename: "0871.CR3",  full: "20260322_R6M2_0871.CR3",  ext: "CR3",  taken_at: "2026-03-22 10:12", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/1.8", sh: "1/1000s",iso: 100, res: "6000×4000", scene: "karesansui",      pal: ["#212224", "#919498", "#deddd7", "#b83535"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 20, filename: "0218.CR3",  full: "20260214_R6M2_0218.CR3",  ext: "CR3",  taken_at: "2026-02-14 16:45", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 50mm F1.2L",  focal: 50, ap: "f/1.8", sh: "1/160s", iso: 640, res: "6000×4000", scene: "autumn_arch",     pal: ["#191010", "#5a1a18", "#bb2d20", "#eb7e4b"], place: "伏見稲荷",     theme: "奥行き反復",         subject: "千本鳥居",     other: "夕刻" },
+  { id: 21, filename: "0045.CR3",  full: "20260125_R6M2_0045.CR3",  ext: "CR3",  taken_at: "2026-01-25 06:48", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 50mm F1.2L",  focal: 50, ap: "f/2.8", sh: "1/200s", iso: 320, res: "6000×4000", scene: "pagoda_pond",     pal: ["#181c24", "#4a566a", "#b8c4d4", "#eff3f7"], place: "祇園白川",     theme: "淡い雪階調",         subject: "石橋と柳",     other: "プラチナ調検討" },
+  { id: 22, filename: "0049.CR3",  full: "20260125_R6M2_0049.CR3",  ext: "CR3",  taken_at: "2026-01-25 06:54", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 50mm F1.2L",  focal: 50, ap: "f/4.0", sh: "1/125s", iso: 320, res: "6000×4000", scene: "pagoda_pond",     pal: ["#1d222b", "#505c70", "#c1ccd9", "#f4f7fa"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 23, filename: "4102.DNG",  full: "20251204_R6M2_4102.DNG",  ext: "DNG",  taken_at: "2025-12-04 11:05", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "RF 14-35 F4",    focal: 24, ap: "f/5.6", sh: "1/125s", iso: 160, res: "6000×4000", scene: "interior_garden", pal: ["#121110", "#302b24", "#c5b79c", "#8e3e2d"], place: "詩仙堂",       theme: "直線と陰翳",         subject: "障子格子と畳", other: "連作比較用" },
+  { id: 24, filename: "0402.JPG",  full: "20251120_R8_0402.JPG",    ext: "JPG",  taken_at: "2025-11-20 13:40", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "RF 24-70 F2.8",  focal: 45, ap: "f/4.0", sh: "1/400s", iso: 100, res: "6000×4000", scene: "karesansui",      pal: ["#22201d", "#7b7267", "#ca5d2d", "#e3c588"], place: "建仁寺",       theme: "落葉のグラデーション", subject: "潮音庭",     other: "" },
+  { id: 25, filename: "0214.TIFF", full: "20250508_R8_0214.TIFF",   ext: "TIFF", taken_at: "2025-05-08 07:10", drive: "Drive2_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "RF 24-70 F2.8",  focal: 60, ap: "f/5.6", sh: "1/200s", iso: 200, res: "6000×4000", scene: "pagoda_pond",     pal: ["#141b22", "#3a4f5e", "#7ea2a8", "#dce7e8"], place: "嵐山",         theme: "水面の静寂",         subject: "水鏡と山影",   other: "" },
+  { id: 26, filename: "5012.CR3",  full: "20250411_R6M2_5012.CR3",  ext: "CR3",  taken_at: "2025-04-11 08:22", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/1.8", sh: "1/640s", iso: 100, res: "6000×4000", scene: "moss_garden",     pal: ["#1c1e1a", "#4e6246", "#9db389", "#e6d8cc"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 27, filename: "5014.CR3",  full: "20250411_R6M2_5014.CR3",  ext: "CR3",  taken_at: "2025-04-11 08:24", drive: "Drive1_A", promotedTo: "", migrated_from: "", camera: "R6 II", lens: "EF 85mm F1.2L",  focal: 85, ap: "f/2.2", sh: "1/500s", iso: 100, res: "6000×4000", scene: "moss_garden",     pal: ["#181b16", "#465a3e", "#8fa87c", "#dccbbd"], place: "",             theme: "",                   subject: "",             other: "" },
+  { id: 28, filename: "1988.CR3",  full: "20250118_R8_1988.CR3",    ext: "CR3",  taken_at: "2025-01-18 16:52", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "R8",    lens: "RF 14-35 F4",    focal: 16, ap: "f/8.0", sh: "1/20s",  iso: 400, res: "6000×4000", scene: "interior_garden", pal: ["#111011", "#2a282c", "#6c645a", "#d6aa72"], place: "妙心寺",       theme: "冬の長い影",         subject: "縁側と軒先",   other: "" },
+  { id: 29, filename: "3301.JPG",  full: "20241129_EOSM_3301.JPG",  ext: "JPG",  taken_at: "2024-11-29 10:15", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "EOS M", lens: "Takumar 55mm",   focal: 55, ap: "f/2.8", sh: "1/320s", iso: 100, res: "5184×3456", scene: "autumn_arch",     pal: ["#1e1410", "#6c2e1c", "#d05e28", "#f2c168"], place: "永観堂",       theme: "散り紅葉",           subject: "石垣と葉",     other: "控えJPG" },
+  { id: 30, filename: "3302.JPG",  full: "20241129_EOSM_3302.JPG",  ext: "JPG",  taken_at: "2024-11-29 10:17", drive: "Drive3_A", promotedTo: "", migrated_from: "", camera: "EOS M", lens: "Takumar 55mm",   focal: 55, ap: "f/4.0", sh: "1/200s", iso: 100, res: "5184×3456", scene: "autumn_arch",     pal: ["#1c120e", "#602818", "#c25222", "#e8b45c"], place: "",             theme: "",                   subject: "",             other: "" }
+];
+
+/* =====================================================================
+   2. HELPERS & #A/ NAMESPACE SERIALIZER
+   ===================================================================== */
+function esc(str) {
+  var s = (str === null || str === undefined) ? "" : String(str);
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function toNamespaceTags(p) {
+  var out = [];
+  if (p.place) out.push("#A/場所/" + p.place);
+  if (p.theme) out.push("#A/テーマ/" + p.theme);
+  if (p.subject) out.push("#A/被写体/" + p.subject);
+  if (p.other) out.push("#A/その他/" + p.other);
+  return out;
+}
+
+function findPhoto(id) {
+  for (var i = 0; i < state.photos.length; i++) {
+    if (state.photos[i].id === id) return state.photos[i];
+  }
+  return null;
+}
+
+var thumbCache = {};
+function getPhotoImg(p) {
+  var key = String(p.id);
+  if (thumbCache[key]) return thumbCache[key];
+  var w = 600, h = 400;
+  var cvs = document.createElement("canvas");
+  cvs.width = w; cvs.height = h;
+  var ctx = cvs.getContext("2d");
+  var pal = p.pal;
+
+  var grad = ctx.createLinearGradient(0, 0, w * 0.88, h);
+  grad.addColorStop(0, pal[0]);
+  grad.addColorStop(0.45, pal[1]);
+  grad.addColorStop(0.8, pal[2]);
+  grad.addColorStop(1, pal[3]);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  var seed = (p.id * 173) % 89;
+  if (p.scene === "karesansui") {
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 2;
+    for (var y = 160; y < h; y += 13) {
+      ctx.beginPath();
+      for (var x = 0; x <= w; x += 14) {
+        var wv = Math.sin(x * 0.017 + y * 0.05 + seed * 0.1) * 5.5;
+        if (x === 0) ctx.moveTo(x, y + wv); else ctx.lineTo(x, y + wv);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = pal[0];
+    ctx.beginPath(); ctx.ellipse(195 + (seed % 45), 255, 62, 34, -0.09, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(415 - (seed % 32), 230, 44, 24, 0.15, 0, Math.PI * 2); ctx.fill();
+  } else if (p.scene === "bamboo") {
+    for (var i = 0; i < 18; i++) {
+      var bx = (i * 38 + (i % 3) * 14 + seed * 2) % w;
+      var bw = 5 + (i % 4) * 3.5;
+      ctx.fillStyle = (i % 2 === 0) ? "rgba(10,18,14,0.62)" : "rgba(195,225,205,0.19)";
+      ctx.fillRect(bx, 0, bw, h);
+    }
+    var beam = ctx.createLinearGradient(0, 0, w, h * 0.85);
+    beam.addColorStop(0, "rgba(255,252,235,0.25)");
+    beam.addColorStop(1, "rgba(255,252,235,0)");
+    ctx.fillStyle = beam;
+    ctx.fillRect(0, 0, w, h);
+  } else if (p.scene === "interior_garden") {
+    ctx.fillStyle = pal[2];
+    ctx.fillRect(82, 46, w - 164, h - 98);
+    ctx.fillStyle = pal[3];
+    ctx.beginPath(); ctx.arc(w * 0.52, h * 0.47, 86, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#0e0c0a";
+    ctx.fillRect(0, 0, 84, h);
+    ctx.fillRect(w - 84, 0, 84, h);
+    ctx.fillRect(0, 0, w, 46);
+    ctx.fillRect(0, h - 54, w, 54);
+    ctx.strokeStyle = "rgba(240,232,216,0.22)";
+    ctx.lineWidth = 1.5;
+    for (var gx = 84; gx <= w - 84; gx += 72) {
+      ctx.beginPath(); ctx.moveTo(gx, 46); ctx.lineTo(gx, h - 54); ctx.stroke();
+    }
+  } else if (p.scene === "stone_steps") {
+    for (var s = 0; s < 10; s++) {
+      var sy = 135 + s * 27;
+      var inset = (10 - s) * 14;
+      ctx.fillStyle = (s % 2 === 0) ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.28)";
+      ctx.fillRect(inset, sy, w - inset * 2, 22);
+    }
+    var glow = ctx.createRadialGradient(415 + (seed % 30), 148, 6, 415 + (seed % 30), 148, 102);
+    glow.addColorStop(0, "rgba(255,196,116,0.82)");
+    glow.addColorStop(1, "rgba(255,196,116,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+  } else if (p.scene === "pagoda_pond") {
+    ctx.fillStyle = "rgba(10,12,18,0.48)";
+    ctx.fillRect(0, h * 0.56, w, h * 0.44);
+    ctx.fillStyle = "#101218";
+    for (var t = 0; t < 5; t++) {
+      var tw = 74 - t * 10;
+      var ty = 186 - t * 26;
+      ctx.fillRect(w * 0.5 - tw / 2, ty, tw, 15);
+    }
+    ctx.fillRect(w * 0.5 - 2.5, 42, 5, 44);
+    ctx.fillStyle = "rgba(255,255,255,0.09)";
+    for (var ry = 246; ry < h; ry += 14) {
+      ctx.fillRect(w * 0.5 - 42, ry, 84, 3);
+    }
+  } else {
+    for (var k = 0; k < 28; k++) {
+      var px = (k * 83 + seed * 4) % w;
+      var py = (k * 59 + seed * 3) % h;
+      var pr = 14 + (k % 5) * 12;
+      ctx.fillStyle = (k % 3 === 0) ? "rgba(255,222,165,0.18)" : "rgba(255,255,255,0.07)";
+      ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  var vig = ctx.createRadialGradient(w / 2, h / 2, w * 0.22, w / 2, h / 2, w * 0.72);
+  vig.addColorStop(0, "rgba(0,0,0,0)");
+  vig.addColorStop(1, "rgba(0,0,0,0.42)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+
+  var url = cvs.toDataURL("image/jpeg", 0.85);
+  thumbCache[key] = url;
+  return url;
+}
+
+/* =====================================================================
+   3. STATE & PERSISTENCE
+   ===================================================================== */
+var state = {
+  photos: JSON.parse(JSON.stringify(INITIAL_PHOTOS)),
+  viewDrive: "ALL_A",     // STRICTLY A only: "ALL_A" | "Drive1_A" | "Drive2_A" | "Drive3_A"
+  selectedIds: [1],
+  focusedId: 1,
+  lastClickedId: 1,
+  copiedTags: null,       // { place, theme, subject, other }
+  clearFlags: { inPlace: false, inTheme: false, inSubject: false, inOther: false },
+  lastUndo: null,
+  viewerOnly: false,
+  isDragging: false,
+  q: "",
+  format: "",
+  dateFrom: "",
+  dateTo: "",
+  fPlace: "",
+  fTheme: "",
+  fSubject: "",
+  fOther: "",
+  untaggedOnly: false,
+  sort: "date_desc",
+  lbFullRes: false,
+  /* Simulated "/" modal state */
+  simOnlyFromA: false,
+  simSelectedIds: []
+};
+
+function isSelected(id) { return state.selectedIds.indexOf(id) !== -1; }
+function addSelection(id) { if (!isSelected(id)) state.selectedIds.push(id); }
+function removeSelection(id) {
+  var idx = state.selectedIds.indexOf(id);
+  if (idx !== -1) state.selectedIds.splice(idx, 1);
+}
+
+function loadState() {
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    var d = JSON.parse(raw);
+    if (d && Array.isArray(d.photos) && d.photos.length) state.photos = d.photos;
+    if (d && d.copiedTags) state.copiedTags = d.copiedTags;
+  } catch (e) {}
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      photos: state.photos,
+      copiedTags: state.copiedTags
+    }));
+  } catch (e) {}
+}
+
+function toast(msg) {
+  var el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(function() { el.classList.remove("show"); }, 3500);
+}
+
+function isUntagged(p) {
+  return !p.place && !p.theme && !p.subject && !p.other;
+}
+
+function firstTargetId() {
+  if (state.focusedId !== null) {
+    var fp = findPhoto(state.focusedId);
+    if (fp && !fp.promotedTo) return fp.id;
+  }
+  for (var i = 0; i < state.selectedIds.length; i++) {
+    var sp = findPhoto(state.selectedIds[i]);
+    if (sp && !sp.promotedTo) return sp.id;
+  }
+  return null;
+}
+
+function getTargetIds() {
+  var out = [];
+  for (var i = 0; i < state.selectedIds.length; i++) {
+    var p = findPhoto(state.selectedIds[i]);
+    if (p && !p.promotedTo) out.push(p.id);
+  }
+  if (!out.length) {
+    var fid = firstTargetId();
+    if (fid !== null) out.push(fid);
+  }
+  return out;
+}
+
+/* =====================================================================
+   4. A-ONLY FILTERING & SORTING
+   ===================================================================== */
+function getActiveAPhotos(driveId) {
+  return state.photos.filter(function(p) {
+    if (p.promotedTo) return false;
+    if (driveId === "ALL_A") return true;
+    return p.drive === driveId;
+  });
+}
+
+function getPromotedToBCount(bTargetId) {
+  var n = 0;
+  for (var i = 0; i < state.photos.length; i++) {
+    if (!state.photos[i].promotedTo) continue;
+    if (!bTargetId || state.photos[i].promotedTo === bTargetId) n++;
+  }
+  return n;
+}
+
+function getFiltered() {
+  var q = state.q.trim().toLowerCase();
+  var fp = state.fPlace.trim().toLowerCase();
+  var ft = state.fTheme.trim().toLowerCase();
+  var fs = state.fSubject.trim().toLowerCase();
+  var fo = state.fOther.trim().toLowerCase();
+
+  var list = getActiveAPhotos(state.viewDrive).filter(function(p) {
+    if (state.format && p.ext !== state.format) return false;
+    if (state.untaggedOnly && !isUntagged(p)) return false;
+
+    var dOnly = p.taken_at.slice(0, 10);
+    if (state.dateFrom && dOnly < state.dateFrom) return false;
+    if (state.dateTo && dOnly > state.dateTo) return false;
+
+    if (fp && (p.place || "").toLowerCase().indexOf(fp) === -1) return false;
+    if (ft && (p.theme || "").toLowerCase().indexOf(ft) === -1) return false;
+    if (fs && (p.subject || "").toLowerCase().indexOf(fs) === -1) return false;
+    if (fo && (p.other || "").toLowerCase().indexOf(fo) === -1) return false;
+
+    if (q) {
+      var hay = [p.full, p.ext, p.taken_at, p.drive, p.camera, p.lens, p.place, p.theme, p.subject, p.other].join(" ").toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
+
+  function emptyLast(a, b) {
+    if (!a && !b) return 0;
+    if (!a) return 1;
+    if (!b) return -1;
+    return a.localeCompare(b, "ja");
+  }
+
+  list.sort(function(a, b) {
+    if (state.sort === "date_desc") return b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "date_asc") return a.taken_at.localeCompare(b.taken_at);
+    if (state.sort === "ext_asc") return a.ext.localeCompare(b.ext) || b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "place_asc") return emptyLast(a.place, b.place) || b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "theme_asc") return emptyLast(a.theme, b.theme) || b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "subject_asc") return emptyLast(a.subject, b.subject) || b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "other_asc") return emptyLast(a.other, b.other) || b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "drive_asc") return a.drive.localeCompare(b.drive) || b.taken_at.localeCompare(a.taken_at);
+    if (state.sort === "name_asc") return a.full.localeCompare(b.full);
+    return 0;
+  });
+  return list;
+}
+
+/* =====================================================================
+   5. HOVER 4× MAGNIFICATION POPOVER (L-SIZE)
+   ===================================================================== */
+var canHover = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+var loupeEl = document.getElementById("hoverLoupe");
+var loupeTimer = null;
+
+function hideLoupe() {
+  clearTimeout(loupeTimer);
+  loupeEl.classList.remove("visible");
+}
+
+function showLoupeForCard(cardEl, p) {
+  if (!canHover || state.isDragging) return;
+  if (document.getElementById("lightbox").classList.contains("open")) return;
+  if (document.getElementById("helpModal").classList.contains("open")) return;
+  if (document.getElementById("mainSimModal").classList.contains("open")) return;
+
+  var rect = cardEl.getBoundingClientRect();
+  var popW = Math.round(Math.min(390, Math.max(300, rect.width * 2.15)));
+  loupeEl.style.width = popW + "px";
+
+  document.getElementById("loupeFn").textContent = p.full;
+  document.getElementById("loupeDate").textContent = p.taken_at;
+  document.getElementById("loupeImg").src = getPhotoImg(p);
+  document.getElementById("loupeExif").textContent = p.ext + " · " + p.camera + " · " + p.lens + " · " + p.focal + "mm " + p.ap + " " + p.sh + " ISO" + p.iso + " · " + p.drive;
+
+  var tWrap = document.getElementById("loupeTags");
+  if (isUntagged(p)) {
+    tWrap.innerHTML = "<span class=\"ltag\" style=\"background:var(--accent-amber-dim); color:var(--accent-amber);\">未タグ</span>";
+  } else {
+    var html = "";
+    if (p.place) html += "<span class=\"ltag place\">場: " + esc(p.place) + "</span>";
+    if (p.theme) html += "<span class=\"ltag theme\">テ: " + esc(p.theme) + "</span>";
+    if (p.subject) html += "<span class=\"ltag subject\">被: " + esc(p.subject) + "</span>";
+    if (p.other) html += "<span class=\"ltag other\">他: " + esc(p.other) + "</span>";
+    tWrap.innerHTML = html;
+  }
+
+  loupeEl.classList.add("visible");
+  var popH = loupeEl.offsetHeight || Math.round(popW * 0.72 + 70);
+  var vw = window.innerWidth;
+  var vh = window.innerHeight;
+  var gap = 10;
+
+  var left = rect.right + gap;
+  if (left + popW > vw - 8) left = rect.left - popW - gap;
+  if (left < 8) left = Math.max(8, Math.min(vw - popW - 8, rect.left + rect.width / 2 - popW / 2));
+
+  var top = rect.top + rect.height / 2 - popH / 2;
+  if (top + popH > vh - 120) top = vh - popH - 120;
+  if (top < 12) top = 12;
+
+  loupeEl.style.left = Math.round(left) + "px";
+  loupeEl.style.top = Math.round(top) + "px";
+}
+
+/* =====================================================================
+   6. RENDER ROW 3 (LEFT: A-DRIVE VIEW/MOVE TABS  |  RIGHT: B PROMOTE DROP TARGETS)
+   ===================================================================== */
+function extractDragIds(e) {
+  var rawIds = e.dataTransfer ? e.dataTransfer.getData("text/plain") : "";
+  var ids = [];
+  if (rawIds) {
+    rawIds.split(",").forEach(function(s) {
+      var n = parseInt(s, 10);
+      if (!isNaN(n)) ids.push(n);
+    });
+  }
+  if (!ids.length) ids = getTargetIds();
+  return ids;
+}
+
+function renderDriveTabs() {
+  var row = document.getElementById("driveTabsRow");
+  row.innerHTML = "";
+
+  /* --- LEFT ZONE: Strictly A-only view tabs & A↔A D&D targets --- */
+  var zoneA = document.createElement("div");
+  zoneA.className = "bar-zone";
+
+  var lblA = document.createElement("span");
+  lblA.className = "drv-label";
+  lblA.textContent = "A一覧 / A内D&D移動:";
+  zoneA.appendChild(lblA);
+
+  var allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "dest-tab" + (state.viewDrive === "ALL_A" ? " active" : "");
+  allBtn.innerHTML = "<span>A全ドライブ</span><span class=\"dest-cnt\">" + getActiveAPhotos("ALL_A").length + "</span>";
+  allBtn.onclick = function() { state.viewDrive = "ALL_A"; renderAll(); };
+  zoneA.appendChild(allBtn);
+
+  A_DRIVES.forEach(function(drv) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dest-tab" + (state.viewDrive === drv.id ? " active" : "");
+    btn.title = "クリック: " + drv.label + " を表示 / カードD&D: " + drv.label + " へA内移動（300px維持）";
+    btn.innerHTML = "<span>" + esc(drv.label) + "</span><span class=\"dest-cnt\">" + getActiveAPhotos(drv.id).length + "</span>";
+    btn.onclick = function() { state.viewDrive = drv.id; renderAll(); };
+    btn.ondragover = function(e) {
+      if (state.viewerOnly) return;
+      e.preventDefault();
+      btn.classList.add("drag-over");
+    };
+    btn.ondragleave = function() { btn.classList.remove("drag-over"); };
+    btn.ondrop = function(e) {
+      e.preventDefault();
+      btn.classList.remove("drag-over");
+      state.isDragging = false;
+      if (state.viewerOnly) return;
+      moveWithinA(drv.id, extractDragIds(e));
+    };
+    zoneA.appendChild(btn);
+  });
+  row.appendChild(zoneA);
+
+  /* --- SEPARATOR --- */
+  var sep = document.createElement("span");
+  sep.className = "zone-sep edit-only";
+  row.appendChild(sep);
+
+  /* --- RIGHT ZONE: Always-visible B promotion DROP / 1-CLICK SEND targets (NO view switch!) --- */
+  var zoneB = document.createElement("div");
+  zoneB.className = "bar-zone bar-zone-b edit-only";
+
+  var lblB = document.createElement("span");
+  lblB.className = "drv-label b-lbl";
+  lblB.textContent = "Bへ昇格（D&D または 選択してクリック）:";
+  zoneB.appendChild(lblB);
+
+  var hasTargets = getTargetIds().length > 0;
+  B_TARGETS.forEach(function(bt) {
+    var bBtn = document.createElement("button");
+    bBtn.type = "button";
+    bBtn.className = "b-drop-btn";
+    bBtn.dataset.bTarget = bt.id;
+    bBtn.classList.toggle("is-idle", !hasTargets);
+    bBtn.title = "選択中またはドロップした写真を " + bt.label + " (1200px) へ昇格送信します（※B一覧への画面切替はしません）";
+    var sentN = getPromotedToBCount(bt.id);
+    bBtn.innerHTML =
+      "<span>↗ " + esc(bt.label) + "</span>" +
+      "<span class=\"b-sent-mini" + (sentN > 0 ? " show" : "") + "\">送信" + sentN + "</span>";
+    bBtn.onclick = function() { promoteToB(bt.id); };
+    bBtn.ondragover = function(e) {
+      if (state.viewerOnly) return;
+      e.preventDefault();
+      bBtn.classList.add("drag-over");
+    };
+    bBtn.ondragleave = function() { bBtn.classList.remove("drag-over"); };
+    bBtn.ondrop = function(e) {
+      e.preventDefault();
+      bBtn.classList.remove("drag-over");
+      state.isDragging = false;
+      if (state.viewerOnly) return;
+      promoteToB(bt.id, extractDragIds(e));
+    };
+    zoneB.appendChild(bBtn);
+  });
+  row.appendChild(zoneB);
+}
+
+function populateBSelectors() {
+  /* Bottom dock direct 1-click B buttons */
+  var cluster = document.getElementById("dockBPromoteCluster");
+  cluster.innerHTML = "<span class=\"dock-group-label\" style=\"color:var(--tier-b); font-weight:700;\">Bへ昇格:</span>";
+  var hasTargets = getTargetIds().length > 0;
+  B_TARGETS.forEach(function(bt) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dock-btn cyan";
+    btn.dataset.dockBTarget = bt.id;
+    btn.disabled = !hasTargets;
+    btn.textContent = "↗ " + bt.label;
+    btn.title = "選択中の写真を " + bt.label + " (1200px) へ昇格送信";
+    btn.onclick = function() { promoteToB(bt.id); };
+    cluster.appendChild(btn);
+  });
+
+  /* Lightbox B target select */
+  var lbSel = document.getElementById("lbPromoteBSelect");
+  var prev = lbSel.value;
+  var opts = "";
+  B_TARGETS.forEach(function(bt) {
+    opts += "<option value=\"" + esc(bt.id) + "\">→ " + esc(bt.label) + " (1200px)</option>";
+  });
+  lbSel.innerHTML = opts;
+  if (prev) lbSel.value = prev;
+}
+
+function fmtCls(ext) {
+  if (ext === "DNG") return "dng";
+  if (ext === "TIFF") return "tiff";
+  if (ext === "PNG") return "png";
+  return "";
+}
+
+function renderGrid(filtered) {
+  var grid = document.getElementById("indexGrid");
+  grid.innerHTML = "";
+  hideLoupe();
+
+  var activeTotal = getActiveAPhotos(state.viewDrive).length;
+  document.getElementById("countStat").innerHTML = "表示 <strong>" + filtered.length + "</strong> / " + activeTotal;
+
+  var sentCnt = getPromotedToBCount("");
+  var sentPill = document.getElementById("sentCountPill");
+  sentPill.textContent = "B送信済 " + sentCnt;
+  sentPill.classList.toggle("show", sentCnt > 0);
+
+  document.body.classList.toggle("viewer-only", state.viewerOnly);
+  document.getElementById("modeLabel").textContent = state.viewerOnly ? "VIEWER ONLY" : "EDIT";
+
+  document.getElementById("formatFilter").classList.toggle("active", Boolean(state.format));
+  document.getElementById("dateFrom").classList.toggle("active", Boolean(state.dateFrom));
+  document.getElementById("dateTo").classList.toggle("active", Boolean(state.dateTo));
+  document.getElementById("untaggedBtn").classList.toggle("active", state.untaggedOnly);
+
+  document.getElementById("ffPlaceWrap").classList.toggle("has-val", Boolean(state.fPlace.trim()));
+  document.getElementById("ffThemeWrap").classList.toggle("has-val", Boolean(state.fTheme.trim()));
+  document.getElementById("ffSubjectWrap").classList.toggle("has-val", Boolean(state.fSubject.trim()));
+  document.getElementById("ffOtherWrap").classList.toggle("has-val", Boolean(state.fOther.trim()));
+
+  if (!filtered.length) {
+    grid.innerHTML = "<div class=\"empty-state\">条件に一致する Aカテゴリ写真がありません。「A全ドライブ」タブまたは「条件クリア」を押してください。</div>";
+    return;
+  }
+
+  var hasCopied = Boolean(state.copiedTags && (state.copiedTags.place || state.copiedTags.theme || state.copiedTags.subject || state.copiedTags.other));
+  var frag = document.createDocumentFragment();
+
+  filtered.forEach(function(p) {
+    var sel = isSelected(p.id);
+    var foc = state.focusedId === p.id;
+    var card = document.createElement("article");
+    card.className = "idx-card" + (sel ? " selected" : "") + (foc ? " focused" : "");
+    card.draggable = !state.viewerOnly;
+
+    var dateFull = p.taken_at.slice(2, 16);
+    var dateMob = p.taken_at.slice(5, 10);
+    var driveShort = p.drive.replace("Drive", "D");
+
+    function makeLine(keyCls, keyTxt, val, hideMob) {
+      return "<div class=\"tag-line" + (hideMob ? " hide-mobile" : "") + "\">" +
+        "<span class=\"tag-key " + keyCls + "\">" + keyTxt + "</span>" +
+        "<span class=\"tag-val" + (val ? "" : " empty") + "\">" + (val ? esc(val) : "—") + "</span>" +
+      "</div>";
+    }
+
+    card.innerHTML =
+      "<div class=\"card-attr-top\">" +
+        "<div class=\"attr-head-row\">" +
+          "<div class=\"attr-head-left\">" +
+            "<span class=\"sel-box\" title=\"複数選択\"></span>" +
+            "<span class=\"fmt-pill " + fmtCls(p.ext) + "\">" + esc(p.ext) + "</span>" +
+            (isUntagged(p) ? "<span class=\"untagged-flag\">未</span>" : "") +
+          "</div>" +
+          "<span class=\"date-mono\">" + dateFull + "</span>" +
+          "<span class=\"mobile-short-date\">" + dateMob + "</span>" +
+        "</div>" +
+        "<div class=\"tag-rows-grid\">" +
+          makeLine("place", "場", p.place, false) +
+          makeLine("theme", "テ", p.theme, false) +
+          makeLine("subject", "被", p.subject, true) +
+          makeLine("other", "他", p.other, true) +
+        "</div>" +
+      "</div>" +
+      "<div class=\"card-thumb-box\">" +
+        "<img src=\"" + getPhotoImg(p) + "\" alt=\"" + esc(p.full) + "\" loading=\"lazy\" />" +
+        "<span class=\"card-res-corner\">A·300</span>" +
+        "<div class=\"card-quick-acts\">" +
+          "<button type=\"button\" class=\"cq-btn\" data-cq=\"copy\" title=\"この写真の4項目タグをコピー\">C</button>" +
+          "<button type=\"button\" class=\"cq-btn " + (hasCopied ? "paste-ready" : "") + "\" data-cq=\"paste\" title=\"コピー中のタグをこの写真へ貼付\">貼</button>" +
+        "</div>" +
+      "</div>" +
+      "<div class=\"thumb-foot\">" +
+        "<span class=\"fn\">" + esc(p.filename) + "</span>" +
+        "<span class=\"drv\">" + esc(driveShort) + "</span>" +
+      "</div>";
+
+    card.addEventListener("mouseenter", function() {
+      if (!canHover || state.isDragging) return;
+      clearTimeout(loupeTimer);
+      loupeTimer = setTimeout(function() { showLoupeForCard(card, p); }, 90);
+    });
+    card.addEventListener("mouseleave", hideLoupe);
+
+    card.addEventListener("dragstart", function(e) {
+      if (state.viewerOnly) { e.preventDefault(); return; }
+      state.isDragging = true;
+      hideLoupe();
+      card.classList.add("dragging");
+      var dragIds = isSelected(p.id) ? state.selectedIds.slice() : [p.id];
+      if (!isSelected(p.id)) {
+        state.selectedIds = [p.id];
+        state.focusedId = p.id;
+      }
+      e.dataTransfer.setData("text/plain", dragIds.join(","));
+      e.dataTransfer.effectAllowed = "move";
+    });
+    card.addEventListener("dragend", function() {
+      state.isDragging = false;
+      card.classList.remove("dragging");
+      var dovers = document.querySelectorAll(".drag-over");
+      for (var di = 0; di < dovers.length; di++) dovers[di].classList.remove("drag-over");
+    });
+
+    card.querySelector("[data-cq=\"copy\"]").onclick = function(e) {
+      e.stopPropagation();
+      state.focusedId = p.id;
+      if (!isSelected(p.id)) state.selectedIds = [p.id];
+      copyTags(p.id);
+    };
+    card.querySelector("[data-cq=\"paste\"]").onclick = function(e) {
+      e.stopPropagation();
+      if (!state.copiedTags) {
+        toast("先にコピー元の写真で「C」を押してタグをコピーしてください");
+        return;
+      }
+      var targets = isSelected(p.id) ? state.selectedIds.slice() : [p.id];
+      pasteTags("merge", targets);
+    };
+
+    card.querySelector(".sel-box").onclick = function(e) {
+      e.stopPropagation();
+      if (state.viewerOnly) return;
+      if (isSelected(p.id)) removeSelection(p.id);
+      else addSelection(p.id);
+      state.focusedId = p.id;
+      state.lastClickedId = p.id;
+      renderAll();
+    };
+
+    card.onclick = function(e) {
+      if (e.shiftKey && state.lastClickedId !== null && !state.viewerOnly) {
+        var iA = -1, iB = -1;
+        for (var i = 0; i < filtered.length; i++) {
+          if (filtered[i].id === state.lastClickedId) iA = i;
+          if (filtered[i].id === p.id) iB = i;
+        }
+        if (iA !== -1 && iB !== -1) {
+          var lo = Math.min(iA, iB), hi = Math.max(iA, iB);
+          for (var j = lo; j <= hi; j++) addSelection(filtered[j].id);
+        } else {
+          addSelection(p.id);
+        }
+      } else if ((e.metaKey || e.ctrlKey) && !state.viewerOnly) {
+        if (isSelected(p.id)) removeSelection(p.id);
+        else addSelection(p.id);
+      } else {
+        state.selectedIds = [p.id];
+      }
+      state.focusedId = p.id;
+      state.lastClickedId = p.id;
+      renderAll();
+    };
+
+    card.ondblclick = function() {
+      state.focusedId = p.id;
+      if (!isSelected(p.id)) state.selectedIds = [p.id];
+      openLightbox();
+    };
+
+    frag.appendChild(card);
+  });
+
+  grid.appendChild(frag);
+}
+
+function renderDock() {
+  var cnt = getTargetIds().length;
+  var ct = state.copiedTags;
+  var hasCopied = Boolean(ct && (ct.place || ct.theme || ct.subject || ct.other));
+
+  document.getElementById("selBadge").textContent = "選択 " + cnt + "枚";
+  document.getElementById("clearSelBtn").disabled = cnt === 0;
+  document.getElementById("loadFocusedBtn").disabled = firstTargetId() === null;
+  document.getElementById("applyTagBtn").disabled = cnt === 0;
+  document.getElementById("copyBtn").disabled = firstTargetId() === null;
+  document.getElementById("pasteMergeBtn").disabled = cnt === 0 || !hasCopied;
+  document.getElementById("pasteReplaceBtn").disabled = cnt === 0 || !hasCopied;
+  document.getElementById("moveDriveBtn").disabled = cnt === 0;
+
+  var undoBtn = document.getElementById("undoBtn");
+  undoBtn.disabled = !state.lastUndo;
+  undoBtn.title = state.lastUndo ? ("元に戻す: " + state.lastUndo.label) : "戻せる操作はありません";
+
+  var cb = document.getElementById("copiedBox");
+  cb.classList.toggle("has-data", hasCopied);
+  if (hasCopied) {
+    var html = "<span style=\"color:var(--accent-gold); font-family:var(--font-mono); font-weight:700;\">コピー中:</span>";
+    if (ct.place) html += "<span class=\"ltag place\">場:" + esc(ct.place) + "</span>";
+    if (ct.theme) html += "<span class=\"ltag theme\">テ:" + esc(ct.theme) + "</span>";
+    if (ct.subject) html += "<span class=\"ltag subject\">被:" + esc(ct.subject) + "</span>";
+    if (ct.other) html += "<span class=\"ltag other\">他:" + esc(ct.other) + "</span>";
+    html += "<button type=\"button\" class=\"tb-btn\" id=\"clearCopiedBtn\" style=\"padding:0 4px; font-size:9.5px;\">×</button>";
+    cb.innerHTML = html;
+    document.getElementById("clearCopiedBtn").onclick = function() {
+      state.copiedTags = null;
+      saveState();
+      renderAll();
+    };
+  } else {
+    cb.textContent = "コピー中: なし";
+  }
+
+  populateBSelectors();
+}
+
+function renderAll() {
+  renderDriveTabs();
+  renderGrid(getFiltered());
+  renderDock();
+}
+
+/* =====================================================================
+   7. FREE-TEXT TAGS, COPY/PASTE, UNDO, A↔A MOVE, ONE-WAY A→B PROMOTION
+   ===================================================================== */
+function pushUndo(ids, label) {
+  var snap = {};
+  ids.forEach(function(id) {
+    var p = findPhoto(id);
+    if (p) {
+      snap[id] = {
+        place: p.place,
+        theme: p.theme,
+        subject: p.subject,
+        other: p.other,
+        drive: p.drive,
+        promotedTo: p.promotedTo || "",
+        migrated_from: p.migrated_from || ""
+      };
+    }
+  });
+  state.lastUndo = { snapshot: snap, label: label };
+}
+
+function clearEditInputs() {
+  ["inPlace", "inTheme", "inSubject", "inOther"].forEach(function(id) {
+    var el = document.getElementById(id);
+    el.value = "";
+    el.placeholder = el.dataset.origPh || el.placeholder;
+    state.clearFlags[id] = false;
+    var cb = document.querySelector("[data-clear=\"" + id + "\"]");
+    if (cb) cb.classList.remove("armed");
+  });
+}
+
+function applyFreeTags() {
+  var ids = getTargetIds();
+  if (state.viewerOnly) return;
+  if (!ids.length) {
+    toast("昇格する写真を選択するか、カードを「↗ " + targetB + "」へドラッグ＆ドロップしてください");
+    return;
+  }
+
+  var vPlace = document.getElementById("inPlace").value.trim();
+  var vTheme = document.getElementById("inTheme").value.trim();
+  var vSubject = document.getElementById("inSubject").value.trim();
+  var vOther = document.getElementById("inOther").value.trim();
+
+  var doPlace = vPlace !== "" || state.clearFlags.inPlace;
+  var doTheme = vTheme !== "" || state.clearFlags.inTheme;
+  var doSubject = vSubject !== "" || state.clearFlags.inSubject;
+  var doOther = vOther !== "" || state.clearFlags.inOther;
+
+  if (!doPlace && !doTheme && !doSubject && !doOther) {
+    toast("下欄に「場所／テーマ／被写体／その他」の文字を入力してください");
+    return;
+  }
+
+  pushUndo(ids, "タグ一括適用 (" + ids.length + "枚)");
+  ids.forEach(function(id) {
+    var p = findPhoto(id);
+    if (!p) return;
+    if (doPlace) p.place = (state.clearFlags.inPlace && !vPlace) ? "" : vPlace;
+    if (doTheme) p.theme = (state.clearFlags.inTheme && !vTheme) ? "" : vTheme;
+    if (doSubject) p.subject = (state.clearFlags.inSubject && !vSubject) ? "" : vSubject;
+    if (doOther) p.other = (state.clearFlags.inOther && !vOther) ? "" : vOther;
+  });
+
+  clearEditInputs();
+  saveState();
+  renderAll();
+  toast(ids.length + "枚へ #A/ タグを適用しました [⌘Zで戻せます]");
+}
+
+function loadFocusedTagsToInputs() {
+  var id = firstTargetId();
+  var p = (id !== null) ? findPhoto(id) : null;
+  if (!p) return;
+  clearEditInputs();
+  document.getElementById("inPlace").value = p.place || "";
+  document.getElementById("inTheme").value = p.theme || "";
+  document.getElementById("inSubject").value = p.subject || "";
+  document.getElementById("inOther").value = p.other || "";
+  toast(p.filename + " のタグを下欄へ読み込みました");
+}
+
+function copyTags(explicitId) {
+  var id = (typeof explicitId === "number") ? explicitId : firstTargetId();
+  var p = (id !== null) ? findPhoto(id) : null;
+  if (!p) return;
+  if (isUntagged(p)) {
+    toast(p.filename + " にはタグがありません");
+    return;
+  }
+  state.copiedTags = { place: p.place || "", theme: p.theme || "", subject: p.subject || "", other: p.other || "" };
+  saveState();
+  renderAll();
+  toast("コピー済: " + toNamespaceTags(p).join(" / "));
+}
+
+function pasteTags(mode, explicitIds) {
+  var ids = explicitIds || getTargetIds();
+  var ct = state.copiedTags;
+  if (!ids.length || !ct || state.viewerOnly) return;
+
+  pushUndo(ids, "タグ" + (mode === "replace" ? "上書き" : "追記") + " (" + ids.length + "枚)");
+  ids.forEach(function(id) {
+    var p = findPhoto(id);
+    if (!p) return;
+    if (mode === "replace") {
+      p.place = ct.place || "";
+      p.theme = ct.theme || "";
+      p.subject = ct.subject || "";
+      p.other = ct.other || "";
+    } else {
+      if (ct.place) p.place = ct.place;
+      if (ct.theme) p.theme = ct.theme;
+      if (ct.subject) p.subject = ct.subject;
+      if (ct.other) p.other = ct.other;
+    }
+  });
+
+  saveState();
+  renderAll();
+  toast(ids.length + "枚へ" + (mode === "replace" ? "完全上書き" : "スマート追記") + "しました [⌘Zで戻せます]");
+}
+
+function moveWithinA(destDrive, explicitIds) {
+  var ids = explicitIds || getTargetIds();
+  if (!ids.length || state.viewerOnly) return;
+
+  var toMove = [];
+  ids.forEach(function(id) {
+    var p = findPhoto(id);
+    if (p && !p.promotedTo && p.drive !== destDrive) toMove.push(id);
+  });
+  if (!toMove.length) {
+    toast("選択中の写真はすでに " + destDrive + " にあります");
+    return;
+  }
+
+  pushUndo(toMove, "A内移動 → " + destDrive + " (" + toMove.length + "枚)");
+  toMove.forEach(function(id) {
+    var p = findPhoto(id);
+    if (p) p.drive = destDrive;
+    if (state.viewDrive !== "ALL_A" && state.viewDrive !== destDrive) removeSelection(id);
+  });
+
+  saveState();
+  renderAll();
+  toast(toMove.length + "枚を " + destDrive + " へ移動（300px・#A/タグ維持 / [⌘Z]で復元）");
+}
+
+function promoteToB(targetB, explicitIds) {
+  var ids = explicitIds || getTargetIds();
+  if (!ids.length || state.viewerOnly) return;
+
+  var valid = [];
+  var sampleTags = [];
+  ids.forEach(function(id) {
+    var p = findPhoto(id);
+    if (p && !p.promotedTo) {
+      valid.push(id);
+      if (!sampleTags.length) sampleTags = toNamespaceTags(p);
+    }
+  });
+  if (!valid.length) {
+    toast("昇格対象の A 写真を選択してください");
+    return;
+  }
+
+  pushUndo(valid, "A→B昇格 (" + targetB + " / " + valid.length + "枚)");
+  valid.forEach(function(id) {
+    var p = findPhoto(id);
+    if (p) {
+      p.promotedTo = targetB;
+      p.migrated_from = "A";
+    }
+    removeSelection(id);
+  });
+
+  var nextFiltered = getFiltered();
+  if (nextFiltered.length) {
+    state.focusedId = nextFiltered[0].id;
+    state.lastClickedId = nextFiltered[0].id;
+    if (!state.selectedIds.length) state.selectedIds = [nextFiltered[0].id];
+  } else {
+    state.focusedId = null;
+    state.lastClickedId = null;
+  }
+
+  saveState();
+  renderAll();
+  var tagNote = sampleTags.length ? ("引継: " + sampleTags.slice(0, 2).join(", ")) : "旧タグなし";
+  toast(valid.length + "枚を " + targetB + " (1200px) へ昇格送信（FROM A / " + tagNote + " / ← メイン(B/C)で確認可 / [⌘Z]戻す）");
+  document.getElementById("lightbox").classList.remove("open");
+}
+
+function undoLast() {
+  if (!state.lastUndo || state.viewerOnly) return;
+  var snap = state.lastUndo.snapshot;
+  var label = state.lastUndo.label;
+  var restored = [];
+  Object.keys(snap).forEach(function(idStr) {
+    var id = parseInt(idStr, 10);
+    var p = findPhoto(id);
+    if (p) {
+      var prev = snap[idStr];
+      p.place = prev.place;
+      p.theme = prev.theme;
+      p.subject = prev.subject;
+      p.other = prev.other;
+      p.drive = prev.drive;
+      p.promotedTo = prev.promotedTo || "";
+      p.migrated_from = prev.migrated_from || "";
+      if (!p.promotedTo) restored.push(id);
+    }
+  });
+  if (restored.length) {
+    state.selectedIds = restored;
+    state.focusedId = restored[0];
+    state.lastClickedId = restored[0];
+  }
+  state.lastUndo = null;
+  saveState();
+  renderAll();
+  toast("元に戻しました: " + label);
+}
+
+/* =====================================================================
+   8. SIMULATED "/" MAIN SCREEN HANDOFF MODAL (B & C ONLY, FROM A)
+   ===================================================================== */
+function getMainSimPhotos() {
+  var list = [];
+  /* Promoted A→B photos */
+  state.photos.forEach(function(p) {
+    if (!p.promotedTo) return;
+    list.push({
+      id: p.id,
+      isRealPromoted: true,
+      filename: p.full,
+      tier: "B",
+      drive: p.promotedTo,
+      migrated_from: p.migrated_from || "",
+      tags: [],
+      aTags: toNamespaceTags(p),
+      scene: p.scene,
+      pal: p.pal
+    });
+  });
+  /* Static sample existing B & C photos */
+  SAMPLE_MAIN_BC.forEach(function(s) { list.push(s); });
+  return list;
+}
+
+function renderMainSim() {
+  var all = getMainSimPhotos();
+  var fromACnt = 0;
+  all.forEach(function(x) { if (x.migrated_from === "A") fromACnt++; });
+  document.getElementById("simFromACnt").textContent = String(fromACnt);
+
+  document.getElementById("simFilterAllBtn").classList.toggle("active", !state.simOnlyFromA);
+  document.getElementById("simFilterFromABtn").classList.toggle("active", state.simOnlyFromA);
+
+  var shown = state.simOnlyFromA ? all.filter(function(x) { return x.migrated_from === "A"; }) : all;
+  var body = document.getElementById("mainSimBody");
+
+  var selValid = state.simSelectedIds.filter(function(id) {
+    for (var i = 0; i < shown.length; i++) {
+      if (shown[i].id === id && shown[i].migrated_from === "A") return true;
+    }
+    return false;
+  });
+  state.simSelectedIds = selValid;
+  document.getElementById("simClearMigratedBtn").disabled = selValid.length === 0;
+
+  if (!shown.length) {
+    body.innerHTML = "<div class=\"empty-state\">現在、A→B の未整理移行組はありません。A画面でカードを <code>↗ LocalMac_B</code> 等へドラッグ＆ドロップするか選択してクリックしてください。</div>";
+    return;
+  }
+
+  var html = "<div class=\"sim-grid\">";
+  shown.forEach(function(item) {
+    var isFromA = item.migrated_from === "A";
+    var isSel = state.simSelectedIds.indexOf(item.id) !== -1;
+    var tagChips = "";
+    item.tags.forEach(function(t) { tagChips += "<span class=\"ltag place\">" + esc(t) + "</span>"; });
+    item.aTags.forEach(function(at) { tagChips += "<span class=\"ltag legacy\">" + esc(at) + "</span>"; });
+    if (!tagChips) tagChips = "<span style=\"font-size:9.5px; color:var(--text-dim);\">タグなし</span>";
+
+    html +=
+      "<div class=\"sim-card" + (isFromA ? " from-a" : "") + (isSel ? " selected" : "") + "\" data-sim-id=\"" + item.id + "\" data-from-a=\"" + (isFromA ? "1" : "0") + "\">" +
+        "<img src=\"" + getPhotoImg(item) + "\" alt=\"" + esc(item.filename) + "\" />" +
+        "<div class=\"sim-card-body\">" +
+          "<div class=\"sim-top\">" +
+            "<span class=\"tier-badge " + item.tier + "\">" + item.tier + " · " + esc(item.drive) + "</span>" +
+            (isFromA ? "<span class=\"from-a-badge\">FROM A</span>" : "") +
+          "</div>" +
+          "<div style=\"font-family:var(--font-mono); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;\">" + esc(item.filename) + "</div>" +
+          "<div style=\"display:flex; flex-wrap:wrap; gap:3px;\">" + tagChips + "</div>" +
+        "</div>" +
+      "</div>";
+  });
+  html += "</div>";
+  body.innerHTML = html;
+
+  var cards = body.querySelectorAll("[data-sim-id]");
+  for (var i = 0; i < cards.length; i++) {
+    (function(el) {
+      el.onclick = function() {
+        if (el.dataset.fromA !== "1") {
+          toast("通常カードです（「整理完了」対象は FROM A カードのみ）");
+          return;
+        }
+        var id = parseInt(el.dataset.simId, 10);
+        var idx = state.simSelectedIds.indexOf(id);
+        if (idx === -1) state.simSelectedIds.push(id);
+        else state.simSelectedIds.splice(idx, 1);
+        renderMainSim();
+      };
+    })(cards[i]);
+  }
+}
+
+/* =====================================================================
+   9. LIGHTBOX
+   ===================================================================== */
+function openLightbox() {
+  hideLoupe();
+  var filtered = getFiltered();
+  if (!filtered.length) return;
+  var idx = 0;
+  for (var i = 0; i < filtered.length; i++) {
+    if (filtered[i].id === state.focusedId) { idx = i; break; }
+  }
+  var p = filtered[idx];
+  state.focusedId = p.id;
+  state.lbFullRes = false;
+
+  var img = document.getElementById("lbImg");
+  img.src = getPhotoImg(p);
+  img.classList.add("soft-300");
+
+  var badge = document.getElementById("lbBadge");
+  badge.classList.remove("full");
+  badge.textContent = "A·300px キャッシュ（ピント確認は「100% 原寸確認」）";
+  document.getElementById("lbFullBtn").textContent = "🔍 100% 原寸確認";
+
+  document.getElementById("lbCounter").textContent = (idx + 1) + " / " + filtered.length;
+  document.getElementById("lbTitle").textContent = p.full + "  [" + p.drive + "]";
+  document.getElementById("lbExif").textContent = p.ext + " | " + p.taken_at + " | " + p.camera + " | " + p.lens + " | " + p.focal + "mm " + p.ap + " " + p.sh + " ISO" + p.iso + " | 元:" + p.res;
+
+  var tHtml = "";
+  if (isUntagged(p)) {
+    tHtml = "<span class=\"ltag\" style=\"background:var(--accent-amber-dim); color:var(--accent-amber);\">未タグ</span>";
+  } else {
+    if (p.place) tHtml += "<span class=\"ltag place\">場: " + esc(p.place) + "</span>";
+    if (p.theme) tHtml += "<span class=\"ltag theme\">テ: " + esc(p.theme) + "</span>";
+    if (p.subject) tHtml += "<span class=\"ltag subject\">被: " + esc(p.subject) + "</span>";
+    if (p.other) tHtml += "<span class=\"ltag other\">他: " + esc(p.other) + "</span>";
+  }
+  document.getElementById("lbTags").innerHTML = tHtml;
+  populateBSelectors();
+  document.getElementById("lightbox").classList.add("open");
+}
+
+function stepFocus(delta) {
+  var filtered = getFiltered();
+  if (!filtered.length) return;
+  var idx = -1;
+  for (var i = 0; i < filtered.length; i++) {
+    if (filtered[i].id === state.focusedId) { idx = i; break; }
+  }
+  var nIdx = (idx === -1) ? 0 : (idx + delta + filtered.length) % filtered.length;
+  state.focusedId = filtered[nIdx].id;
+  state.selectedIds = [state.focusedId];
+  renderAll();
+  if (document.getElementById("lightbox").classList.contains("open")) openLightbox();
+}
+
+/* =====================================================================
+   10. EVENT BINDINGS
+   ===================================================================== */
+["inPlace", "inTheme", "inSubject", "inOther"].forEach(function(id) {
+  var el = document.getElementById(id);
+  el.dataset.origPh = el.placeholder;
+  el.addEventListener("input", function() {
+    if (el.value.trim()) {
+      state.clearFlags[id] = false;
+      el.placeholder = el.dataset.origPh;
+      var cb = document.querySelector("[data-clear=\"" + id + "\"]");
+      if (cb) cb.classList.remove("armed");
+    }
+  });
+  el.addEventListener("keydown", function(e) {
+    if (e.key === "Enter") { e.preventDefault(); applyFreeTags(); }
+  });
+});
+
+var clearBtns = document.querySelectorAll("[data-clear]");
+for (var cbi = 0; cbi < clearBtns.length; cbi++) {
+  (function(btn) {
+    btn.onclick = function() {
+      var id = btn.dataset.clear;
+      var el = document.getElementById(id);
+      el.value = "";
+      state.clearFlags[id] = !state.clearFlags[id];
+      btn.classList.toggle("armed", state.clearFlags[id]);
+      el.placeholder = state.clearFlags[id] ? "【空欄で消去】" : el.dataset.origPh;
+      toast(state.clearFlags[id] ? "「タグ適用」時にこの項目を空欄へ消去します" : "消去指定を解除しました");
+    };
+  })(clearBtns[cbi]);
+}
+
+function bindFilterInput(id, key) {
+  var t = null;
+  document.getElementById(id).oninput = function(e) {
+    state[key] = e.target.value;
+    clearTimeout(t);
+    t = setTimeout(renderAll, 100);
+  };
+}
+bindFilterInput("qInput", "q");
+bindFilterInput("fPlace", "fPlace");
+bindFilterInput("fTheme", "fTheme");
+bindFilterInput("fSubject", "fSubject");
+bindFilterInput("fOther", "fOther");
+
+document.getElementById("clearQBtn").onclick = function() { state.q = ""; document.getElementById("qInput").value = ""; renderAll(); };
+document.getElementById("formatFilter").onchange = function(e) { state.format = e.target.value; renderAll(); };
+document.getElementById("dateFrom").onchange = function(e) { state.dateFrom = e.target.value; renderAll(); };
+document.getElementById("dateTo").onchange = function(e) { state.dateTo = e.target.value; renderAll(); };
+document.getElementById("sortSelect").onchange = function(e) { state.sort = e.target.value; renderAll(); };
+document.getElementById("untaggedBtn").onclick = function() { state.untaggedOnly = !state.untaggedOnly; renderAll(); };
+document.getElementById("selectAllBtn").onclick = function() {
+  getFiltered().forEach(function(p) { addSelection(p.id); });
+  renderAll();
+};
+
+document.getElementById("resetFilterBtn").onclick = function() {
+  state.q = ""; state.format = ""; state.dateFrom = ""; state.dateTo = "";
+  state.fPlace = ""; state.fTheme = ""; state.fSubject = ""; state.fOther = ""; state.untaggedOnly = false;
+  ["qInput", "formatFilter", "dateFrom", "dateTo", "fPlace", "fTheme", "fSubject", "fOther"].forEach(function(id) {
+    document.getElementById(id).value = "";
+  });
+  renderAll();
+};
+
+document.getElementById("resetDemoBtn").onclick = function() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  state.photos = JSON.parse(JSON.stringify(INITIAL_PHOTOS));
+  state.viewDrive = "ALL_A";
+  state.selectedIds = [1];
+  state.focusedId = 1;
+  state.lastClickedId = 1;
+  state.copiedTags = null;
+  state.lastUndo = null;
+  state.simOnlyFromA = false;
+  state.simSelectedIds = [];
+  clearEditInputs();
+  renderAll();
+  toast("デモデータを初期状態へリセットしました");
+};
+
+document.getElementById("modeBtn").onclick = function() {
+  state.viewerOnly = !state.viewerOnly;
+  renderAll();
+  toast(state.viewerOnly ? "VIEWER ONLY（閲覧専用ロック・B昇格も非表示）" : "EDIT モードに復帰");
+};
+
+/* Open simulated "/" main screen handoff modal */
+document.getElementById("backMainBtn").onclick = function() {
+  hideLoupe();
+  state.simOnlyFromA = getPromotedToBCount("") > 0;
+  state.simSelectedIds = [];
+  renderMainSim();
+  document.getElementById("mainSimModal").classList.add("open");
+};
+document.getElementById("closeMainSimBtn").onclick = function() {
+  document.getElementById("mainSimModal").classList.remove("open");
+};
+document.getElementById("simFilterAllBtn").onclick = function() {
+  state.simOnlyFromA = false;
+  renderMainSim();
+};
+document.getElementById("simFilterFromABtn").onclick = function() {
+  state.simOnlyFromA = true;
+  renderMainSim();
+};
+document.getElementById("simSelectFromABtn").onclick = function() {
+  state.simSelectedIds = [];
+  state.photos.forEach(function(p) {
+    if (p.promotedTo && p.migrated_from === "A") state.simSelectedIds.push(p.id);
+  });
+  renderMainSim();
+  toast("A→B 移行組 " + state.simSelectedIds.length + "枚を一括選択しました");
+};
+document.getElementById("simClearMigratedBtn").onclick = function() {
+  var rmA = document.getElementById("simRemoveATagsChk").checked;
+  var cnt = state.simSelectedIds.length;
+  if (!cnt) return;
+  state.simSelectedIds.forEach(function(id) {
+    var p = findPhoto(id);
+    if (!p) return;
+    p.migrated_from = "";
+    if (rmA) { p.place = ""; p.theme = ""; p.subject = ""; p.other = ""; }
+  });
+  state.simSelectedIds = [];
+  saveState();
+  renderMainSim();
+  toast(cnt + "枚を整理完了（通常Bカード化" + (rmA ? " ＋ #A/旧タグ削除" : " ・旧タグ保持") + "）");
+};
+
+document.getElementById("dockCollapseBtn").onclick = function() {
+  var dock = document.getElementById("actionDock");
+  var col = dock.classList.toggle("mobile-collapsed");
+  this.textContent = col ? "タグ欄 ▴" : "タグ欄 ▾";
+};
+
+document.getElementById("clearSelBtn").onclick = function() { state.selectedIds = []; renderAll(); };
+document.getElementById("loadFocusedBtn").onclick = loadFocusedTagsToInputs;
+document.getElementById("applyTagBtn").onclick = applyFreeTags;
+document.getElementById("copyBtn").onclick = function() { copyTags(); };
+document.getElementById("pasteMergeBtn").onclick = function() { pasteTags("merge"); };
+document.getElementById("pasteReplaceBtn").onclick = function() { pasteTags("replace"); };
+document.getElementById("undoBtn").onclick = undoLast;
+document.getElementById("moveDriveBtn").onclick = function() {
+  moveWithinA(document.getElementById("moveDriveSelect").value);
+};
+
+// Lightbox
+document.getElementById("lbCloseBtn").onclick = function() { document.getElementById("lightbox").classList.remove("open"); };
+document.getElementById("lbPrevBtn").onclick = function() { stepFocus(-1); };
+document.getElementById("lbNextBtn").onclick = function() { stepFocus(1); };
+document.getElementById("lbFinderBtn").onclick = function() {
+  var p = findPhoto(state.focusedId);
+  if (p) toast("本番では Finder 表示: " + p.drive + " / " + p.full);
+};
+document.getElementById("lbFullBtn").onclick = function() {
+  var img = document.getElementById("lbImg");
+  var badge = document.getElementById("lbBadge");
+  state.lbFullRes = !state.lbFullRes;
+  if (state.lbFullRes) {
+    img.classList.remove("soft-300");
+    badge.classList.add("full");
+    badge.textContent = "100% 原寸確認中（オンデマンド展開模擬）";
+    document.getElementById("lbFullBtn").textContent = "📐 A·300pxに戻す";
+  } else {
+    img.classList.add("soft-300");
+    badge.classList.remove("full");
+    badge.textContent = "A·300px キャッシュ（ピント確認は「100% 原寸確認」）";
+    document.getElementById("lbFullBtn").textContent = "🔍 100% 原寸確認";
+  }
+};
+document.getElementById("lbPromoteBBtn").onclick = function() {
+  if (state.focusedId !== null) {
+    promoteToB(document.getElementById("lbPromoteBSelect").value, [state.focusedId]);
+  }
+};
+
+document.getElementById("helpBtn").onclick = function() { hideLoupe(); document.getElementById("helpModal").classList.add("open"); };
+document.getElementById("closeHelpBtn").onclick = function() { document.getElementById("helpModal").classList.remove("open"); };
+document.getElementById("gridScroll").addEventListener("scroll", hideLoupe, { passive: true });
+
+// Keyboard shortcuts
+window.addEventListener("keydown", function(e) {
+  var tag = document.activeElement ? document.activeElement.tagName : "";
+  var typing = (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT");
+
+  if (e.key === "Escape") {
+    if (document.getElementById("lightbox").classList.contains("open")) { document.getElementById("lightbox").classList.remove("open"); return; }
+    if (document.getElementById("mainSimModal").classList.contains("open")) { document.getElementById("mainSimModal").classList.remove("open"); return; }
+    if (document.getElementById("helpModal").classList.contains("open")) { document.getElementById("helpModal").classList.remove("open"); return; }
+    if (state.selectedIds.length > 0) { state.selectedIds = []; renderAll(); }
+    return;
+  }
+  if (typing) return;
+
+  var kl = e.key.toLowerCase();
+  if (e.key === "/") { e.preventDefault(); document.getElementById("qInput").focus(); }
+  else if (e.key === "?") { document.getElementById("helpModal").classList.toggle("open"); }
+  else if (e.key === " ") {
+    e.preventDefault();
+    var lb = document.getElementById("lightbox");
+    if (lb.classList.contains("open")) lb.classList.remove("open");
+    else openLightbox();
+  }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepFocus(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepFocus(-1); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    var g = document.getElementById("indexGrid");
+    var cols = Math.max(1, getComputedStyle(g).gridTemplateColumns.trim().split(/\s+/).length);
+    stepFocus(e.key === "ArrowDown" ? cols : -cols);
+  }
+  else if ((e.metaKey || e.ctrlKey) && kl === "a" && !state.viewerOnly) {
+    e.preventDefault();
+    getFiltered().forEach(function(p) { addSelection(p.id); });
+    renderAll();
+  }
+  else if ((e.metaKey || e.ctrlKey) && kl === "z" && !state.viewerOnly) {
+    if (state.lastUndo) { e.preventDefault(); undoLast(); }
+  }
+  else if (!e.metaKey && !e.ctrlKey && !state.viewerOnly && kl === "c") copyTags();
+  else if (!e.metaKey && !e.ctrlKey && !state.viewerOnly && kl === "v") pasteTags(e.shiftKey ? "replace" : "merge");
+});
+
+loadState();
+renderAll();
+</script>
+</body>
+</html>

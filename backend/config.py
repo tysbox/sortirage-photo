@@ -36,6 +36,9 @@ IGNORED_DIR_NAMES = {
 MAX_PREVIEW_EDGE = 1200
 WEBP_QUALITY = 80
 
+# Vault Root 3段階プレビュー解像度（Tier A/B/C）は tier_manager.py で一元管理
+from .tier_manager import PREVIEW_TIERS  # noqa: E402  (再エクスポート: 定義の二重管理を避ける)
+
 # データディレクトリ（環境変数 SORTRIAGE_DATA_DIR で外付けSSD上等に変更可能）
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_DIR = Path(os.environ.get("SORTRIAGE_DATA_DIR", str(BASE_DIR / ".sortriage_data"))).expanduser().resolve()

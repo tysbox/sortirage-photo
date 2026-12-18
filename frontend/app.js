@@ -27,6 +27,8 @@ const state = {
   statusFilter: "all",
   cameraFilter: "",
   selectedExts: [],
+  selectedTiers: [],
+  migratedOnly: false,
   selectedTags: [],
   tagLogic: "AND",
   sortBy: "date_desc",
@@ -73,14 +75,28 @@ function showToast(msg) {
   el._timer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-function thumbUrl(photoId) {
-  // モバイル閲覧時はサーバー側オンデマンド縮小 (?w=400) で通信量節約
+function thumbUrl(photo) {
+  // photo オブジェクトを受け取り、cached_edge を ?v= に付与してブラウザキャッシュを回避する
+  // （移動・ティア変更直後に古い解像度の画像が残らないようにする）
+  const id = typeof photo === "object" && photo !== null ? photo.id : photo;
+  const v = typeof photo === "object" && photo !== null ? (photo.cached_edge || 0) : 0;
+  // モバイル閲覧時はサーバー側オンデマンド縮小 (?w=420) で通信量節約
   const isMobile = window.innerWidth <= 920 || state.viewerOnly;
-  return isMobile ? `/api/photos/${photoId}/preview?w=420` : `/api/photos/${photoId}/preview`;
+  return isMobile
+    ? `/api/photos/${id}/preview?w=420&v=${v}`
+    : `/api/photos/${id}/preview?v=${v}`;
 }
 
-function previewUrl(photoId) {
-  return `/api/photos/${photoId}/preview`;
+function previewUrl(photo) {
+  const id = typeof photo === "object" && photo !== null ? photo.id : photo;
+  const v = typeof photo === "object" && photo !== null ? (photo.cached_edge || 0) : 0;
+  return `/api/photos/${id}/preview?v=${v}`;
+}
+
+function tierBadgeInfo(p) {
+  const tier = p.root_tier || "B";
+  const edge = p.cached_edge || 0;
+  return { tier, edge, label: edge > 0 ? `${tier}·${edge}` : tier };
 }
 
 /* =====================================================================
@@ -198,9 +214,11 @@ async function refreshTaxonomy() {
 }
 
 async function refreshFacets() {
-  state.facets = await api("/api/facets");
+  // メイン画面（/）は B・C のみ表示（A の写真・件数・集計は /archive 専用）
+  state.facets = await api("/api/facets?tiers=B,C");
   renderHeaderMetrics();
   renderFormatChips();
+  renderTierChips();
   renderCameraMeters();
   renderSortriageTree();
 }
@@ -214,6 +232,10 @@ async function refreshPhotos(resetOffset = true) {
   if (state.statusFilter !== "all") params.set("status", state.statusFilter);
   if (state.cameraFilter) params.set("camera", state.cameraFilter);
   if (state.selectedExts.length > 0) params.set("exts", state.selectedExts.join(","));
+  // メイン画面は常に B・C のみ（A は /archive 専用）。選択ティアは B/C 内での絞り込み。
+  const tierScope = ["B", "C", ...state.selectedTiers.filter(t => t !== "B" && t !== "C")];
+  params.set("tiers", tierScope.join(","));
+  if (state.migratedOnly) params.set("migrated_from", "A");
   if (state.selectedTags.length > 0) {
     params.set("tags", state.selectedTags.join("||"));
     params.set("tag_logic", state.tagLogic);
@@ -259,7 +281,7 @@ async function refreshBoardData() {
       state.activeFolderPath = state.folders[0].path;
     }
     const pRes = await api(
-      `/api/photos?folder_path=${encodeURIComponent(state.activeFolderPath)}&limit=300&sort=${state.sortBy}`
+      `/api/photos?folder_path=${encodeURIComponent(state.activeFolderPath)}&limit=300&sort=${state.sortBy}&tiers=B,C`
     );
     state.folderPhotos = pRes.items || [];
   } else {
@@ -324,6 +346,9 @@ function renderHeaderMetrics() {
   document.getElementById("metricProgress").style.width = taggedPct + "%";
   document.getElementById("metricPct").textContent = taggedPct + "%";
 
+  const migEl = document.getElementById("migratedCount");
+  if (migEl) migEl.textContent = String(state.facets.migrated_from_a_count || 0);
+
   document.body.classList.toggle("viewer-only", state.viewerOnly);
   document.getElementById("modeLabel").textContent = state.viewerOnly
     ? (state.serverReadOnly ? "VIEWER ONLY (REMOTE)" : "VIEWER ONLY (LOCKED)")
@@ -342,6 +367,7 @@ function renderRootsPanel() {
     const item = document.createElement("div");
     item.className = "root-item" + (r.enabled ? "" : " disabled");
     item.title = `${r.path} (${r.online ? "ONLINE" : "OFFLINE"})`;
+    const tierCls = `tier-${(r.tier || "B").toLowerCase()}`;
     item.innerHTML = `
       <div class="root-left">
         <input type="checkbox" ${r.enabled ? "checked" : ""} style="cursor:pointer;" />
@@ -349,6 +375,13 @@ function renderRootsPanel() {
         <span class="root-name">${r.name}</span>
       </div>
       <div class="root-right">
+        <span class="tier-badge ${tierCls}" title="プレビュー解像度ティア">${r.tier || "B"}</span>
+        ${r.is_backup ? `<span class="backup-badge" title="バックアップ専用（横断検索OFF）">BACKUP</span>` : ""}
+        <select class="mini-select root-tier-edit edit-only" data-act="tier" title="ティア変更（キャッシュ再生成）">
+          <option value="A" ${r.tier === "A" ? "selected" : ""}>A</option>
+          <option value="B" ${r.tier === "B" ? "selected" : ""}>B</option>
+          <option value="C" ${r.tier === "C" ? "selected" : ""}>C</option>
+        </select>
         <span class="root-cnt">${r.photo_count}</span>
         <button class="mini-tree-btn edit-only" data-act="scan" title="このフォルダを差分スキャン">↻</button>
         <button class="mini-tree-btn del edit-only" data-act="del" title="Vault登録から解除（実ファイルは削除しません）">×</button>
@@ -382,6 +415,28 @@ function renderRootsPanel() {
           startScanPolling();
         } catch (e) {
           showToast(e.message);
+        }
+      };
+    }
+
+    const tierSel = item.querySelector('[data-act="tier"]');
+    if (tierSel) {
+      tierSel.onchange = async () => {
+        const nextTier = tierSel.value;
+        if (nextTier === r.tier) return;
+        if (!confirm(`「${r.name}」のティアを ${r.tier} → ${nextTier} に変更しますか？\nこのフォルダのキャッシュを新解像度へ再生成します。`)) {
+          tierSel.value = r.tier;
+          return;
+        }
+        try {
+          await api(`/api/roots/${r.id}`, { method: "PATCH", body: JSON.stringify({ tier: nextTier }) });
+          await api("/api/scan", { method: "POST", body: JSON.stringify({ root_id: r.id }) });
+          await refreshRoots();
+          startScanPolling();
+          showToast(`ティアを ${nextTier} に変更し、キャッシュ再生成を開始しました`);
+        } catch (e) {
+          tierSel.value = r.tier;
+          showToast("ティア変更エラー: " + e.message);
         }
       };
     }
@@ -422,6 +477,33 @@ function renderFormatChips() {
         state.selectedExts.push(item.ext);
       }
       renderFormatChips();
+      refreshPhotos(true);
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+function renderTierChips() {
+  const wrap = document.getElementById("tierChips");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  const tiers = state.facets.tiers || [];
+  // メイン画面では A（300px）を表示しない（/archive 専用）
+  const defs = [
+    { tier: "B", label: "B·1200" },
+    { tier: "C", label: "C·2400" },
+  ];
+  defs.forEach(d => {
+    const found = tiers.find(t => t.tier === d.tier);
+    const count = found ? found.count : 0;
+    const active = state.selectedTiers.includes(d.tier);
+    const btn = document.createElement("button");
+    btn.className = "filter-chip tier-chip" + (active ? " active" : "");
+    btn.innerHTML = `<span>${d.label}</span><span class="ext-cnt">${count}</span>`;
+    btn.onclick = () => {
+      if (active) state.selectedTiers = state.selectedTiers.filter(t => t !== d.tier);
+      else state.selectedTiers.push(d.tier);
+      renderTierChips();
       refreshPhotos(true);
     };
     wrap.appendChild(btn);
@@ -604,6 +686,20 @@ function renderActiveFilterPills() {
   if (state.cameraFilter) {
     pills.push({ label: `Camera: ${state.cameraFilter}`, cls: "cyan", clear: () => { state.cameraFilter = ""; } });
   }
+  state.selectedTiers.forEach(t => {
+    pills.push({
+      label: `Tier: ${t}`,
+      cls: "cyan",
+      clear: () => { state.selectedTiers = state.selectedTiers.filter(x => x !== t); }
+    });
+  });
+  if (state.migratedOnly) {
+    pills.push({
+      label: "A→B移行組",
+      cls: "amber",
+      clear: () => { state.migratedOnly = false; syncMigratedChip(); }
+    });
+  }
   state.selectedTags.forEach(t => {
     pills.push({
       label: t,
@@ -625,6 +721,7 @@ function renderActiveFilterPills() {
     span.onclick = () => {
       p.clear();
       renderFormatChips();
+      renderTierChips();
       renderCameraMeters();
       renderSortriageTree();
       refreshPhotos(true);
@@ -660,7 +757,8 @@ function renderPhotoGrid() {
     const card = document.createElement("article");
     card.className = "photo-card"
       + (p.id === state.selectedPhotoId ? " selected" : "")
-      + (isMultiSel ? " multi-selected" : "");
+      + (isMultiSel ? " multi-selected" : "")
+      + (p.migrated_from === "A" ? " migrated-from-a" : "");
     card.dataset.id = p.id;
 
     const statusText = p.status === "done" ? "FINAL" : (p.status === "wip" ? "WIP" : "STOCK");
@@ -668,17 +766,21 @@ function renderPhotoGrid() {
     const starsStr = "★".repeat(p.rating) + "☆".repeat(5 - p.rating);
     const exifHud = [p.focal ? `${p.focal}mm` : "", p.aperture || ""].filter(Boolean).join(" · ") || p.ext;
 
-    const tagsHtml = p.tags.length > 0
-      ? p.tags.slice(0, 3).map(t => `<span class="mini-tag">${t.split("/").pop()}</span>`).join("") +
-        (p.tags.length > 3 ? `<span class="mini-tag">+${p.tags.length - 3}</span>` : "")
+    const isFromA = p.migrated_from === "A";
+    const normalTags = (p.tags || []).filter(t => !t.startsWith("#A/"));
+    const tagsHtml = normalTags.length > 0
+      ? normalTags.slice(0, 3).map(t => `<span class="mini-tag">${t.split("/").pop()}</span>`).join("") +
+        (normalTags.length > 3 ? `<span class="mini-tag">+${normalTags.length - 3}</span>` : "")
       : `<span class="mini-tag unlabeled">#未ラベリング</span>`;
 
     card.innerHTML = `
       <div class="thumb-box">
-        <img src="${thumbUrl(p.id)}" alt="${p.title}" loading="lazy" decoding="async" />
+        <img src="${thumbUrl(p)}" alt="${p.title}" loading="lazy" decoding="async" />
         <input type="checkbox" class="sel-checkbox" ${isMultiSel ? "checked" : ""} title="複数選択に追加" />
         <div class="thumb-top-hud">
           <span class="fmt-badge ${fmtBadgeClass(p.ext)}">${p.ext}</span>
+          <span class="tier-badge ${`tier-${(p.root_tier || "b").toLowerCase()}`} tier-badge-sm" title="ティア·キャッシュ解像度">${tierBadgeInfo(p).label}</span>
+          ${isFromA ? `<span class="from-a-badge" title="A→B移行組（#A/ 旧タグ保持中）">FROM A</span>` : ""}
           <span class="exif-hud-pill">${exifHud}</span>
         </div>
         <div class="thumb-bottom-hud">
@@ -793,16 +895,19 @@ function renderInspector() {
     document.getElementById("inspExifGrid").innerHTML = "";
     document.getElementById("catDropdownList").innerHTML = "";
     document.getElementById("inspAssignedTags").innerHTML = "";
+    const legacyWrap0 = document.getElementById("inspLegacyTags");
+    if (legacyWrap0) { legacyWrap0.style.display = "none"; legacyWrap0.innerHTML = ""; }
     document.getElementById("inspMemo").value = "";
     return;
   }
 
   imgEl.onload = () => drawLiveHistogramFromImg(imgEl, document.getElementById("inspectorHistoCanvas"));
-  imgEl.src = previewUrl(p.id);
+  imgEl.src = previewUrl(p);
 
   document.getElementById("inspTitle").textContent = p.title;
+  const tb = tierBadgeInfo(p);
   document.getElementById("inspStickyExif").textContent =
-    [p.ext, p.camera, p.focal ? `${p.focal}mm` : "", p.aperture, p.shutter, p.iso ? `ISO${p.iso}` : ""]
+    [`${tb.label}`, p.ext, p.camera, p.focal ? `${p.focal}mm` : "", p.aperture, p.shutter, p.iso ? `ISO${p.iso}` : ""]
       .filter(Boolean).join(" · ");
   document.getElementById("inspPath").textContent = p.path;
 
@@ -916,7 +1021,7 @@ function renderInspector() {
 
   const tagsWrap = document.getElementById("inspAssignedTags");
   tagsWrap.innerHTML = "";
-  (p.tags || []).forEach(tag => {
+  (p.tags || []).filter(t => !t.startsWith("#A/")).forEach(tag => {
     const chip = document.createElement("span");
     chip.className = "assigned-tag-chip";
     chip.innerHTML = `<span>${tag}</span><button class="edit-only" title="解除">×</button>`;
@@ -928,6 +1033,26 @@ function renderInspector() {
     }
     tagsWrap.appendChild(chip);
   });
+
+  // 旧タグ（A引継）: #A/ 名前空間は Sortriage Tree / 正規タグ欄に混ぜず、ここに別色チップで表示
+  const legacyWrap = document.getElementById("inspLegacyTags");
+  if (legacyWrap) {
+    const legacyTags = (p.tags || []).filter(t => t.startsWith("#A/"));
+    if (legacyTags.length > 0) {
+      legacyWrap.style.display = "block";
+      legacyWrap.innerHTML = `<div class="pane-section-title"><span>旧タグ（A引継）</span></div><div class="legacy-tag-list"></div>`;
+      const list = legacyWrap.querySelector(".legacy-tag-list");
+      legacyTags.forEach(tag => {
+        const chip = document.createElement("span");
+        chip.className = "legacy-tag-chip";
+        chip.textContent = tag;
+        list.appendChild(chip);
+      });
+    } else {
+      legacyWrap.style.display = "none";
+      legacyWrap.innerHTML = "";
+    }
+  }
 
   document.getElementById("inspMemo").value = p.memo || "";
 }
@@ -963,7 +1088,13 @@ function renderSortriageBoard() {
   bucketsWrap.innerHTML = "";
   targetSel.innerHTML = "";
 
-  state.folders.forEach(fld => {
+  // メイン画面の移動先から A ルートを除外（B→A 差し戻し不要方針）
+  const bcFolders = state.folders.filter(fld => {
+    const root = state.roots.find(r => r.id === fld.root_id);
+    return !root || (root.tier || "B") !== "A";
+  });
+
+  bcFolders.forEach(fld => {
     const opt = document.createElement("option");
     opt.value = fld.path;
     opt.textContent = fld.name;
@@ -981,7 +1112,7 @@ function renderSortriageBoard() {
     card.onclick = async () => {
       state.activeFolderPath = fld.path;
       state.checkedPhotoIds = [];
-      const pRes = await api(`/api/photos?folder_path=${encodeURIComponent(fld.path)}&limit=300&sort=${state.sortBy}`);
+      const pRes = await api(`/api/photos?folder_path=${encodeURIComponent(fld.path)}&limit=300&sort=${state.sortBy}&tiers=B,C`);
       state.folderPhotos = pRes.items || [];
       renderSortriageBoard();
     };
@@ -1015,7 +1146,7 @@ function renderSortriageBoard() {
       const checked = state.checkedPhotoIds.includes(p.id) ? "checked" : "";
       row.innerHTML = `
         <input type="checkbox" class="edit-only" ${checked} style="cursor:pointer;" />
-        <img src="${thumbUrl(p.id)}" alt="${p.title}" loading="lazy" />
+        <img src="${thumbUrl(p)}" alt="${p.title}" loading="lazy" />
         <div class="ff-info">
           <div class="ff-title">${p.title}</div>
           <div class="ff-meta">${p.ext} · ${p.filename}</div>
@@ -1138,7 +1269,7 @@ function renderSortriageBoard() {
         item.innerHTML = `
           <span class="stack-order-pill">#${idx + 1}</span>
           <button class="stack-remove-btn edit-only" title="スタックから外す">×</button>
-          <img src="${thumbUrl(p.id)}" alt="${p.title}" loading="lazy" />
+          <img src="${thumbUrl(p)}" alt="${p.title}" loading="lazy" />
           <div class="stack-photo-label">${p.title}</div>
         `;
         item.onclick = async (e) => {
@@ -1245,12 +1376,16 @@ function openLightbox() {
   const idx = state.photos.findIndex(x => x.id === p.id);
   const lbImg = document.getElementById("lbImg");
   lbImg.classList.remove("zoom-full");
-  lbImg.src = previewUrl(p.id);
+  lbImg.src = previewUrl(p);
   document.getElementById("lbCounter").textContent = `${idx >= 0 ? idx + 1 : 1} / ${state.photosTotal}`;
   document.getElementById("lbTitle").textContent = `${p.title} (${p.filename})`;
+  const tb = tierBadgeInfo(p);
   document.getElementById("lbExif").textContent =
-    [p.ext, p.camera, p.lens, p.focal ? `${p.focal}mm` : "", p.aperture, p.shutter, p.iso ? `ISO ${p.iso}` : ""]
+    [`${tb.label}`, p.ext, p.camera, p.lens, p.focal ? `${p.focal}mm` : "", p.aperture, p.shutter, p.iso ? `ISO ${p.iso}` : ""]
       .filter(Boolean).join(" | ");
+  // Tier A（300px予備保管）のときは原本確認導線を目立たせる
+  const lowRes = p.root_tier === "A" || (p.cached_edge > 0 && p.cached_edge <= 300);
+  document.getElementById("lbFullResBtn").classList.toggle("lb-emphasis", lowRes);
   document.getElementById("lbMemo").textContent = p.memo || "（制作構想メモ未入力）";
   document.getElementById("lbFullResBtn").textContent = "🔍 100% 原寸確認";
   document.getElementById("lightbox").classList.add("open");
@@ -1335,12 +1470,15 @@ document.getElementById("addRootBtn").onclick = async () => {
   const inp = document.getElementById("newRootPathInput");
   const path = inp.value.trim();
   if (!path) return showToast("登録するフォルダパスを入力してください");
+  const tier = document.getElementById("newRootTierSelect").value;
+  const isBackup = document.getElementById("newRootBackupChk").checked;
   try {
-    await api("/api/roots", { method: "POST", body: JSON.stringify({ path, scan_now: true }) });
+    await api("/api/roots", { method: "POST", body: JSON.stringify({ path, tier, is_backup: isBackup, scan_now: true }) });
     inp.value = "";
+    document.getElementById("newRootBackupChk").checked = false;
     await refreshRoots();
     startScanPolling();
-    showToast("Vault Root を登録し、スキャンを開始しました");
+    showToast(`Vault Root を登録し、スキャンを開始しました (Tier ${tier}${isBackup ? " / BACKUP" : ""})`);
   } catch (e) {
     showToast("登録エラー: " + e.message);
   }
@@ -1383,6 +1521,58 @@ document.getElementById("clearExtBtn").onclick = () => {
   refreshPhotos(true);
 };
 
+document.getElementById("clearTierBtn").onclick = () => {
+  state.selectedTiers = [];
+  renderTierChips();
+  refreshPhotos(true);
+};
+
+// A→B 移行組（FROM A）UI
+function syncMigratedChip() {
+  const btn = document.getElementById("migratedFilterBtn");
+  if (btn) btn.classList.toggle("active", state.migratedOnly);
+}
+document.getElementById("migratedFilterBtn").onclick = () => {
+  state.migratedOnly = !state.migratedOnly;
+  syncMigratedChip();
+  refreshPhotos(true);
+};
+document.getElementById("selectMigratedBtn").onclick = () => {
+  const migratedIds = state.photos.filter(p => p.migrated_from === "A").map(p => p.id);
+  migratedIds.forEach(id => state.selectedPhotoIds.add(id));
+  renderPhotoGrid();
+  renderTagBatchBar();
+  showToast(`A→B移行組 ${migratedIds.length}枚を一括選択しました`);
+};
+document.getElementById("clearMigratedBtn").onclick = async () => {
+  const targets = state.migratedOnly
+    ? state.photos.filter(p => p.migrated_from === "A")
+    : state.photos.filter(p => p.migrated_from === "A" && state.selectedPhotoIds.has(p.id));
+  if (targets.length === 0) {
+    showToast("整理できる FROM A カードがありません（移行組フィルタまたは選択を使用してください）");
+    return;
+  }
+  const removeATags = document.getElementById("removeATagsChk").checked;
+  const msg = removeATags
+    ? `${targets.length}枚の移行組表示を解除し、#A/ 旧タグも削除しますか？（正規タグは保持されます）`
+    : `${targets.length}枚の移行組表示を解除しますか？（#A/ 旧タグは保持されます）`;
+  if (!confirm(msg)) return;
+  try {
+    const res = await api("/api/photos/clear_migrated", {
+      method: "POST",
+      body: JSON.stringify({ photo_ids: targets.map(p => p.id), remove_a_tags: removeATags })
+    });
+    showToast(`整理完了: ${res.updated_count}枚を通常色へ戻しました` +
+      (removeATags ? `（#A/ 旧タグ ${res.removed_tag_count}件削除）` : "（旧タグ保持）"));
+    await refreshFacets();
+    await refreshPhotos(true);
+    renderPhotoGrid();
+    renderInspector();
+  } catch (e) {
+    showToast("整理完了エラー: " + e.message);
+  }
+};
+
 document.querySelectorAll("#tagLogicToggle button").forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll("#tagLogicToggle button").forEach(b => b.classList.remove("active"));
@@ -1416,9 +1606,13 @@ document.getElementById("resetFiltersBtn").onclick = () => {
   state.statusFilter = "all";
   state.cameraFilter = "";
   state.selectedExts = [];
+  state.selectedTiers = [];
+  state.migratedOnly = false;
+  syncMigratedChip();
   state.selectedTags = [];
   document.querySelectorAll("#statusChips .filter-chip").forEach(b => b.classList.toggle("active", b.dataset.status === "all"));
   renderFormatChips();
+  renderTierChips();
   renderCameraMeters();
   renderSortriageTree();
   refreshPhotos(true);
@@ -1522,9 +1716,11 @@ document.getElementById("lbFullResBtn").onclick = () => {
     showToast("元データから 100% 原寸をオンデマンド読込中...");
   } else {
     state.lightboxFullRes = false;
-    lbImg.src = previewUrl(p.id);
+    lbImg.src = previewUrl(p);
     lbImg.classList.remove("zoom-full");
     document.getElementById("lbFullResBtn").textContent = "🔍 100% 原寸確認";
+    const lowRes = p.root_tier === "A" || (p.cached_edge > 0 && p.cached_edge <= 300);
+    document.getElementById("lbFullResBtn").classList.toggle("lb-emphasis", lowRes);
   }
 };
 
@@ -1628,8 +1824,10 @@ async function executeBatchTags(mode) {
 function copyTagsFromSelection() {
   if (state.viewerOnly) return;
   const p = state.selectedPhotoDetail;
-  if (!p || !(p.tags || []).length) { showToast("コピーするタグがありません"); return; }
-  state.copiedTags = [...p.tags];
+  // #A/ プレフィックスの旧タグはコピー対象から除外（FROM A から通常 B/C 写真への拡散防止）
+  const normalTags = (p ? (p.tags || []) : []).filter(t => !t.startsWith("#A/"));
+  if (!p || !normalTags.length) { showToast("コピーするタグがありません"); return; }
+  state.copiedTags = [...normalTags];
   saveCopiedTags();
   renderTagBatchBar();
   showToast(`タグをコピー: ${state.copiedTags.length}件`);
