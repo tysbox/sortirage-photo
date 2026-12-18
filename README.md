@@ -30,6 +30,16 @@
 
 ---
 
+## 設計ドキュメント（docs/）
+
+実装済み機能の確定仕様書・デザインモックを `docs/` に保管しています（コードからは参照不要）。
+
+| ファイル | 内容 |
+| :--- | :--- |
+| [docs/vault-tiers-guide.md](docs/vault-tiers-guide.md) | Vault Root 3段階解像度（Tier A/B/C）＆移動時キャッシュ入替の統合仕様 |
+| [docs/archive-dashboard-guide.md](docs/archive-dashboard-guide.md) | A専用ダッシュボード（`/archive`）＆ A→B 移行管理の統合仕様 |
+| [docs/archive-mock.html](docs/archive-mock.html) | `/archive` のデザイン・UX 基準モック（ブラウザで直接開いて確認できます） |
+
 ## セットアップ手順（Mac / Linux）
 
 ### 1. ExifTool のインストール（RAWの高速EXIF・埋め込みJPEG抽出に強く推奨）

@@ -1,6 +1,6 @@
 /* =====================================================================
    SORTRIAGE — A-ARCHIVE Dashboard client (A-only list, B promotion send-only)
-   Design baseline: sortriage_a_archive_mock_final.html
+   Design baseline: docs/archive-mock.html
    ===================================================================== */
 
 const A_PREFIXES = {
